@@ -3,6 +3,21 @@
 Dated decisions for this repository, newest first. A decision is changed by
 adding a new entry that names the one it replaces, not by editing history.
 
+## 2026-12-19 - Queue pull requests follow the usual merge rules
+
+An agent may merge a pull request that changes `.agent-line/queue/` when
+the owner asks for that merge in the same session. Asking an agent to
+draft an item or open a pull request does not authorize the merge. Both
+`check` and `Codex Review Gate` must pass on the head being merged.
+
+This replaces the requirement that the owner personally merge queue changes
+in the 2026-11-19 entry "Morning desk session" and the 2026-12-10 entry
+"Night runner asks the kit what to do". The morning desk's other limits
+still apply, including the rule against merging a pull request it opened
+in the current run. The owner still controls the contents of queue items.
+The night runner cannot write or merge queue changes. An item's `merge`
+field still governs the later pull request that implements the item.
+
 ## 2026-11-15 - Night runner
 
 The owner authorizes one unattended run in this repository: the Claude Code

@@ -39,9 +39,10 @@ Codex review. This file is the complete procedure. The scheduled task's prompt
 
 ### 2.1 Items
 
-One file per item, `.agent-line/queue/<id>.md`. Queue files reach `main` only
-through a pull request the owner merges; a run never writes under
-`.agent-line/queue/`.
+One file per item, `.agent-line/queue/<id>.md`. Queue changes reach `main`
+only through a pull request under [the agent rules](../AGENTS.md#agent-pipeline).
+The night runner never writes under `.agent-line/queue/` or merges a pull
+request that changes that directory.
 
 ```markdown
 ---
