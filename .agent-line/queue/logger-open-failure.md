@@ -9,8 +9,8 @@ merge: runner
 
 `InitLogger` in `internal/logger/logger.go` discards the error of
 `os.OpenFile(config.LogFilePath, ...)`. When the open fails (for example the
-`log/` directory does not exist, as in a fresh checkout or when the binary runs
-from another directory), `file` is a nil `*os.File` and goes into
+binary runs from a directory without `log/`; a checkout itself has
+`log/.gitkeep`), `file` is a nil `*os.File` and goes into
 `io.MultiWriter(os.Stdout, file)`, so every log line is followed by a write
 error. Reproduced with the built binary: running `version` from a directory
 without `log/` prints "Failed to write to log, invalid argument" after the
