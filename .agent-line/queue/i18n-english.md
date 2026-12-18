@@ -41,7 +41,10 @@ Files and selectors:
 2. `zh-Hant` output is unchanged: with the page in Chinese, the HUD
    `innerHTML` and the roster, label and log text match `main` before the
    `i18n-extract-strings` change, compared with Playwright as in that item
-   (numbers masked in log lines).
+   (numbers masked in log lines). The new `data-action="lang"` button is the
+   only allowed difference: remove that element (and any wrapper this item
+   adds only for it) from both captures before comparing, and say so in the
+   pull request body.
 3. Initial language, in this order: the `?lang=en` or `?lang=zh-Hant` query
    parameter; then the saved manual choice (`localStorage`, every read and
    write wrapped in `try/catch`, so the page works when storage throws); then
