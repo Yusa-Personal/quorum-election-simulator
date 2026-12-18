@@ -233,3 +233,36 @@ night runner" ("A plan run locally by the owner keeps using
 `convergent-impl`"). The rest of that entry stands: the plans already under
 `docs/` stay, and a queue item may still point at one (section 2.2 of
 [night-runner.md](night-runner.md)).
+
+## 2026-12-18 - Documents of finished work are removed
+
+Owner decision. The plan, specification and requirements documents of work
+that is merged on `main` are removed from `docs/`: the folders `sim-clock`,
+`fur-cats`, `refactor` and `makefile-cleanup`. A finished plan left in place
+can be read as a current instruction. Git history is the archive: the last
+commit that holds them is `294254ad7f5ff1fe16b641ad89d8bba0b177e17d`, and
+the links in the readme and in [architecture.md](architecture.md) point
+there.
+
+This replaces part of the last sentence of the 2026-12-10 entry "The
+convergent skills are no longer used here" ("the plans already under `docs/`
+stay"): none is left. A queue item may still point at a plan that is added
+later (section 2.2 of [night-runner.md](night-runner.md)). The finished queue
+items and reports that name a removed file keep the path as a record. The
+2026-11-15 entries "Unverified checks do not block a runner merge" and "Plans
+run by the night runner" name `docs/sim-clock/`; their rules stand, and that
+folder is found at the commit above.
+
+Two things in the removed documents are not copied into a living file, and
+are read at that commit:
+
+- **Follow-ups recorded and not done.** Section 9 of
+  `docs/makefile-cleanup/01-spec.md`, the last paragraph of
+  `docs/refactor/02-spec.md`, and section 9 of
+  `docs/fur-cats/2026-11-20-fur-cats-design.md`. The pull request that added
+  this entry lists the ones still open on this date. None is queued; the owner
+  queues one by adding a work item.
+- **Requirement and criterion ids.** Comments under `internal/` cite ids of
+  the simulation clock documents, such as `R1.6` and `AC4.1`. Each comment, or
+  the test it heads, states the behaviour; the id resolves in
+  `docs/sim-clock/` at that commit.
