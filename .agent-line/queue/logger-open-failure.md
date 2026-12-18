@@ -43,7 +43,14 @@ is the const `log/log_output.txt` (relative path).
      closes any file it opened. Tests do not run in parallel.
 5. `go test -race ./internal/logger/` passes and covers both branches of the
    open. `gofmt -l cmd internal` prints nothing and `go vet ./...` passes.
-6. The full check of `docs/night-runner.md` section 4.1 passes.
+6. `readme.md`: the "Working-directory requirement" bullet (currently "A
+   writable `log/` directory must exist wherever the application is
+   launched.") is rewritten to match the new behaviour: console output always
+   works; the log file `log/log_output.txt` is written only when a writable
+   `log/` directory exists in the working directory, and otherwise the
+   application prints one warning and logs to the console only. No other
+   README text changes.
+7. The full check of `docs/night-runner.md` section 4.1 passes.
 
 ## Out of scope
 
