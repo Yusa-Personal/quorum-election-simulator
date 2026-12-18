@@ -40,8 +40,9 @@ Files and selectors:
    aria-labels).
 2. `zh-Hant` output is unchanged: with the page in Chinese, the HUD
    `innerHTML` and the roster, label and log text match `main` before the
-   `i18n-extract-strings` change, compared with Playwright as in that item
-   (numbers masked in log lines). The new `data-action="lang"` button is the
+   `i18n-extract-strings` change, compared with the replay harness and the
+   recorded `scripts/i18n-replay/events.json` from that item, at every
+   checkpoint (no masking, no timed capture). The new `data-action="lang"` button is the
    only allowed difference: remove that element (and any wrapper this item
    adds only for it) from both captures before comparing, and say so in the
    pull request body.

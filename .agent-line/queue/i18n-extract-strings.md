@@ -48,21 +48,45 @@ Design:
 - No Han character (`\p{Script=Han}`) remains in string literals or templates
   in `hud.ts`, `main.ts`, `mochi.ts` or `source.ts`, except inside code
   comments. Verify with a grep and list any exception in the pull request.
-- Rendered output is byte-identical to `main` before the change. With
-  Playwright (`require('playwright')`, `chromium.launch()`; WebGL is software
-  rendered and slow, so allow 90 s timeouts) against
-  `cd web && npm ci && npm run wasm && npx vite --mode wasm --host 127.0.0.1 --port 18950`,
-  capture on `main` and on the branch, after the same fixed wait, and compare:
-  `.title-card` `innerHTML`, the legend `innerHTML`, the feed card
-  `textContent`, the `title` and `aria-label` attributes of every element
-  inside the HUD, the roster `li` titles, and the first lines of the event log
-  (`新的一局：N 位成員`, an election start, a vote). Also click "讓隊長下線" and
-  "暫停" and capture the changed leader cell, pause text and log line. Event
-  logs depend on timing, so compare line templates with numbers masked, not
-  whole logs. Report "identical" or the exact diff in the pull request.
-- The member label of the scene (`mochi.ts` label `textContent` and `title`)
-  is identical for a leader, a follower and a stopped member, read from the
-  page the same way.
+- Rendered output is byte-identical to `main` before the change, checked by
+  replaying one recorded event sequence, not by waiting on a live run. The
+  same wait does not give the same election (four runs of `main` with 5
+  members at timeScale 3 all reached Term 1 after 15 s, with leaders 2, 3, 1
+  and 4), so a timed capture can differ between identical builds.
+  - Add a replay harness under `scripts/i18n-replay/` (not a hold path, and
+    outside the `scripts/*.test.mjs` glob, so CI does not run it). It drives
+    the real page with Playwright (`require('playwright')`,
+    `chromium.launch()`; WebGL is software rendered and slow, so allow 90 s
+    timeouts) served by
+    `cd web && npm ci && npm run wasm && npx vite --mode wasm --host 127.0.0.1 --port 18950`.
+    It replaces the simulation without changing any file under `web/`:
+    `page.route` answers `**/wasm/quorum.wasm` with an empty valid module
+    (`application/wasm`) and `**/wasm/wasm_exec.js` with a stub `Go` whose
+    `run()` dispatches `quorumsim-ready`; `page.addInitScript` installs a
+    fake `window.quorumSim` whose `start()` keeps the event callback, and
+    whose `kill`, `restart`, `pause`, `resume` and other methods record their
+    calls. The harness delivers events only when told to.
+  - Record the event sequence once from the real `main` wasm (5 members,
+    timeScale 3) and commit it as `scripts/i18n-replay/events.json`, split
+    into checkpoints: a new round; an election start and votes; a leader
+    elected; after a click on "讓隊長下線" the leader's `stopped` event and
+    the next election; after a click on "暫停" the paused `clock` event; and a
+    halted member if the recording reaches one. At each checkpoint the harness
+    delivers that checkpoint's events, waits for two animation frames, and
+    captures: `.title-card` `innerHTML`, the legend `innerHTML`, the feed card
+    `textContent`, the `title` and `aria-label` of every element in the HUD,
+    and every `.member-label` `textContent` and `title` (wait for the labels
+    to exist after the cat model loads). It also asserts that the clicks
+    called the fake `kill` with the recorded leader id and the fake `pause`.
+    Whole logs are compared; nothing is masked, because the replay fixes
+    every number.
+  - Before using it, prove the harness on unchanged `main`: two captures of
+    `main` must be identical, and changing one Chinese label in a scratch copy
+    (for example "重新開局", not committed) must make the comparison fail.
+    Report both results in the pull request body.
+  - Then compare `main` with the branch and report "identical" or the exact
+    diff. The next item (`i18n-english`) reuses the same harness and
+    recording.
 - A new `scripts/web-i18n.test.mjs` imports `web/src/i18n/zh-Hant.ts` directly
   (Node type stripping, as `scripts/web-hud.test.mjs` does) and asserts that
   every entry is a non-empty string, or a function returning a non-empty
