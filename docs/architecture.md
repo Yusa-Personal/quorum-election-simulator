@@ -162,7 +162,7 @@ build mode.
 
 The `play` command uses neither: it logs to the terminal and emits no events.
 
-The simulation clock is described in [`sim-clock/`](sim-clock/); its pull
+The simulation clock is described in [`sim-clock/`](https://github.com/yusaanthya/quorum-election-simulator/tree/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/sim-clock); its pull
 request 4 is still planned.
 
 ## Node roles

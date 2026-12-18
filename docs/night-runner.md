@@ -80,8 +80,7 @@ named in the run summary.
 
 ### 2.2 Items that point at a plan
 
-An item's Goal may name a plan file under `docs/`, for example
-`docs/sim-clock/2026-11-15-sim-clock-pr1-plan.md`. Then:
+An item's Goal may name a plan file under `docs/`. Then:
 
 - The plan's tasks, file list and acceptance criteria are the scope. The
   item's own Acceptance criteria and Out of scope add to them and win where
