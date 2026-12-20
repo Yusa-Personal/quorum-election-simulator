@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "kit": "019d698af6782f94515cb4f0c521e9654ef9f599",
+  "kit": "aab3ad656eda9cbafc5cf3e304241aa00c1c2c13",
   "checks": ["check"],
   "codex_clean": "no_blocking",
   "hold_paths": [
@@ -27,10 +27,8 @@
       "auto_merge": true,
       "tier": {
         "default": "hold",
-        "auto": ["cmd/**", "internal/**", "web/**", "scripts/**", "docs/**", "readme.md"],
-        "strong_review": []
+        "auto": ["cmd/**", "internal/**", "web/**", "scripts/**", "docs/**", "readme.md"]
       },
-      "max_changed_lines": null,
       "max_fix_rounds": 3,
       "max_open": 3,
       "marker": "Auto-Merged-By: quorum-night-runner"
