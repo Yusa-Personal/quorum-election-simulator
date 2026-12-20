@@ -401,8 +401,10 @@ Current limitations:
 - **Static membership:** Stopped members still count toward the original
   majority. `restart` creates a fresh cluster rather than recovering a stopped
   member's state.
-- **Working-directory requirement:** A writable `log/` directory must exist
-  wherever the application is launched.
+- **Working-directory requirement:** Console output always works. The log file
+  `log/log_output.txt` is written only when a writable `log/` directory exists
+  in the working directory; otherwise the application prints one warning and
+  logs to the console only.
 
 Potential extensions include simulated network faults, persistent term and vote
 storage, log replication, and dynamic membership.
