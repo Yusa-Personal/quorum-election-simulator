@@ -388,7 +388,8 @@ v0.5.0:
   vote requests and replies is easy to follow without slowing down the entire
   run. Implemented on `main`, not yet released.
 - **A "two candidates at once" scenario**: a button that makes two members time
-  out simultaneously and race for votes in the same term. Still planned.
+  out simultaneously and race for votes in the same term. Implemented on
+  `main`, not yet released.
 
 Current limitations:
 
@@ -413,8 +414,8 @@ Design:
 - [Architecture guide](docs/architecture.md): layers, seams, run modes, role
   transitions, and what enforces each rule.
 - [Simulation clock design](https://github.com/yusaanthya/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/sim-clock/2026-11-15-sim-clock-spec.md): the
-  clock behind pause and slow motion, automatic slow motion during elections
-  (on `main`, not yet released), and the planned two-candidate scenario.
+  clock behind pause and slow motion, and automatic slow motion during
+  elections and the two-candidate scenario (both on `main`, not yet released).
 - [Refactor design](https://github.com/yusaanthya/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/refactor/02-spec.md): the move from member-owned rules
   to a pure Raft domain model.
 - [Makefile design](https://github.com/yusaanthya/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/makefile-cleanup/01-spec.md): build behavior and
