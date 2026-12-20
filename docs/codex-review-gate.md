@@ -9,13 +9,16 @@ OpenAI API key, approve PRs, repair code or merge PRs.
 
 - Only the pinned Codex bot account's summary and findings are trusted.
 - A completed code review must match the PR's current full head SHA.
-- Missing, running or stale reviews remain pending. Invalid data and API errors
-  block rather than pass. Security reviews are separate and are not gated here.
+- Missing and stale reviews remain pending, as do queued, pending and running
+  reviews. Failed or unknown review states on the current commit, invalid data
+  and API errors produce `error`. Security reviews are separate.
 - P0/P1 findings on that commit block. Manually resolving a thread is not a
   substitute for a fix: push a new commit and let Codex review it again.
 - Recognized P2/P3 findings are advisory. Unknown priorities or summary findings
   that cannot be classified block for inspection, rather than silently pass.
 - Findings use `original_commit_id`; GitHub may remap `commit_id` after pushes.
+  A top-level Codex finding pointing to the current commit without an
+  `original_commit_id` produces `error`, even with a clean summary.
   A fresh clean review supersedes findings from previous commits.
 - Review-body P0/P1 and an explicit changes-requested review also block.
 
@@ -78,10 +81,9 @@ update, the status keeps the verdict from that update until the next summary
 update, push or manual dispatch. A finding that arrives late usually leaves
 the status at `error` ("Findings reported but severity could not be
 verified"), which a manual dispatch clears; a finding whose severity is edited
-upward after a success is not noticed. yusa-CV runs the same adapter with the
-same limitation. Closing it needs a separate unprivileged workflow that
-listens to review events and a `workflow_run` trigger here, as ibanny-cafe's
-variant has.
+upward after a success is not noticed. yusa-CV has the same event limitation.
+Closing it needs a separate unprivileged workflow that listens to review
+events and a `workflow_run` trigger here, as ibanny-cafe's variant has.
 
 Stuck at `error` after a later commit, observed on #14 (2026-11-15): Codex's
 summary keeps counting a finding while its thread is still open on unchanged

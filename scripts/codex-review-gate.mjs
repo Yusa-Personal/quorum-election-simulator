@@ -25,13 +25,18 @@ export function evaluate({ sha, comments, findings }) {
   try { review = JSON.parse(matches[0][1]).code_review; } catch { /* Fail closed below. */ }
   if (!review || typeof review.commit_sha !== 'string') return result('error', 'Invalid Codex review state');
   if (review.commit_sha !== sha) return result('pending', 'Waiting for Codex review of the latest commit');
-  if (review.status !== 'completed') return result('pending', 'Codex review is not complete');
+  if (['running', 'pending', 'queued'].includes(review.status)) return result('pending', 'Codex review is not complete');
+  if (review.status !== 'completed') return result('error', 'Failed or unsupported Codex review state');
   if (typeof review.has_any_findings !== 'boolean' || typeof review.has_unresolved_findings !== 'boolean' ||
       (!review.has_any_findings && review.has_unresolved_findings)) {
     return result('error', 'Invalid Codex findings state');
   }
   // Use the original review commit, not commit_id (which GitHub can remap after a push).
-  const current = findings.filter(c => trusted(c) && !c.in_reply_to_id && c.original_commit_id === sha);
+  const inline = findings.filter(c => trusted(c) && !c.in_reply_to_id);
+  if (inline.some(c => c.commit_id === sha && !c.original_commit_id)) {
+    return result('error', 'Codex finding is missing its original commit');
+  }
+  const current = inline.filter(c => c.original_commit_id === sha);
   const priorities = current.map(c => priority(c.body));
   if (priorities.some(p => p !== null && p <= 1)) return result('failure', 'Codex found P0/P1; fix and push a new commit for review');
   if (priorities.some(p => p === null)) return result('error', 'Unclassified Codex finding; inspect the review');

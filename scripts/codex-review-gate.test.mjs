@@ -8,10 +8,14 @@ const finding = (body, overrides = {}) => ({ user, body, original_commit_id: sha
 const check = (comments = [summary()], findings = []) => evaluate({ sha, comments, findings }).state;
 
 test('a completed review of the current SHA passes', () => assert.equal(check(), 'success'));
-test('no review, running review and old SHA stay pending', () => {
+test('no review, in-progress review and old SHA stay pending', () => {
   assert.equal(check([]), 'pending');
-  assert.equal(check([summary({status: 'running'})]), 'pending');
+  for (const status of ['queued', 'pending', 'running']) assert.equal(check([summary({status})]), 'pending');
   assert.equal(check([summary({commit_sha: 'b'.repeat(40)})]), 'pending');
+});
+test('failed and unsupported current review states require inspection', () => {
+  for (const status of ['failed', 'unknown', undefined]) assert.equal(check([summary({status})]), 'error');
+  assert.equal(check([summary({status: 'failed', commit_sha: 'b'.repeat(40)})]), 'pending');
 });
 test('a copied marker by another user is not trusted', () => {
   assert.equal(check([{...summary(), user: {id: 123, login: user.login}}]), 'pending');
@@ -35,11 +39,19 @@ test('unclassified or unavailable findings do not pass', () => {
   assert.equal(check([summary({has_any_findings: true})], []), 'error');
   assert.equal(check([summary({has_any_findings: true})], [finding('Unknown priority')]), 'error');
 });
+test('a current inline finding without its original commit invalidates even a clean or advisory result', () => {
+  const unplaced = finding('[P1] Fix', {commit_id: sha, original_commit_id: undefined});
+  assert.equal(check([summary()], [unplaced]), 'error');
+  assert.equal(check([summary({has_any_findings: true})], [unplaced, finding('[P2] Optional')]), 'error');
+});
 test('old findings remapped to the new commit do not override a fresh clean review', () => {
   assert.equal(check([summary()], [finding('[P1] Old issue', {original_commit_id: 'b'.repeat(40), commit_id: sha})]), 'success');
 });
 test('human findings and bot replies are not new Codex findings', () => {
-  assert.equal(check([summary()], [finding('[P1]', {user: {id: 1}}), finding('[P1]', {in_reply_to_id: 1})]), 'success');
+  for (const original_commit_id of [sha, undefined]) {
+    const inline = finding('[P1]', {commit_id: sha, original_commit_id});
+    assert.equal(check([summary()], [{...inline, user: {id: 1}}, {...inline, in_reply_to_id: 1}]), 'success');
+  }
 });
 
 function harness({comments = [summary()], findings = [], reviews = [], changedHead = false, apiError = false} = {}) {
