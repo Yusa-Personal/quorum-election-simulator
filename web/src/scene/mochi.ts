@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
+import { t, type MessageKey } from "../i18n/index";
 import type { MemberState } from "../sim/state";
 import { Sigil } from "./magic";
 import { palette } from "./palette";
@@ -22,7 +23,7 @@ export interface MemberLook {
 }
 
 const TIMER_SEGMENTS = 72;
-const ROLE_LABEL: Record<string, string> = { Follower: "追隨者", Candidate: "候選人", Leader: "隊長" };
+const ROLE_LABEL: Record<string, MessageKey> = { Follower: "role.follower", Candidate: "role.candidate", Leader: "role.leader" };
 
 /** Height of the name tag over the ear tips and their fur, or over the leader's lamp. */
 const LABEL_LIFT = 0.42;
@@ -392,14 +393,14 @@ export class Mochi {
   }
 
   private updateLabel(m: MemberState) {
-    const status = !m.alive ? "停止" : ROLE_LABEL[m.role];
+    const status = t(!m.alive ? "role.down" : ROLE_LABEL[m.role]);
     const key = `${status}|${m.term}`;
     if (key === this.labelKey) return;
     this.labelKey = key;
     const cls = !m.alive ? "down" : m.role.toLowerCase();
     this.label.className = `member-label ${cls}`;
     this.label.innerHTML = `<span class="member-name">${m.id}</span><span class="member-role">${status}</span>`;
-    this.label.title = `成員 ${m.id} · Term ${m.term}`;
+    this.label.title = t("member.title", { id: m.id, term: m.term });
   }
 
   private buildCrown() {
