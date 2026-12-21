@@ -138,13 +138,13 @@ function groupHarness({prs = {31: {}, 32: {}}, entries, queue, baseRef = 'refs/h
   const reads = {};
   let queueReads = 0;
   const methods = {comments: () => {}, findings: () => {}, reviews: () => {}};
-  const data = n => ({comments: [reviewed(n)], findings: [], reviews: [], head: headOf(n), state: 'open', merged: false, ...prs[n], ...(reads[n] > 1 ? prs[n]?.later : {})});
+  const data = n => ({comments: [reviewed(n)], findings: [], reviews: [], head: headOf(n), state: 'open', merged: false, base: 'main', ...prs[n], ...(reads[n] > 1 ? prs[n]?.later : {})});
   const github = {
     graphql: async () => { queueReads++; if (apiError) throw new Error('API unavailable'); return {repository: {mergeQueue: queue}}; },
     rest: {
       pulls: {get: async ({pull_number: n}) => {
         reads[n] = (reads[n] ?? 0) + 1; const pr = data(n);
-        return {data: {state: pr.state, merged: pr.merged, base: {ref: 'main'}, head: {sha: pr.head}}};
+        return {data: {state: pr.state, merged: pr.merged, base: {ref: pr.base}, head: {sha: pr.head}}};
       }, listReviewComments: methods.findings, listReviews: methods.reviews},
       issues: {listComments: methods.comments},
       repos: {createCommitStatus: async status => published.push(status)},
@@ -187,6 +187,13 @@ test('a member closed without merging fails the group, before or during the run'
   published = await groupRun({prs: {31: {later: {state: 'closed'}}, 32: {}}});
   assert.match(published.at(-1).description, /^#31 changed during evaluation/);
 });
+test('a member merged into a branch other than main is not verified', async () => {
+  let published = await groupRun({prs: {31: {...merged, base: 'release'}, 32: {}}});
+  assert.equal(published.at(-1).state, 'failure');
+  assert.match(published.at(-1).description, /^#31 was closed without merging or does not target main/);
+  published = await groupRun({prs: {31: {later: {...merged, base: 'release'}}, 32: {}}});
+  assert.match(published.at(-1).description, /^#31 changed during evaluation/);
+});
 test('entries after the group commit are not part of the group', async () => {
   const entries = [entry(1, 31, 'd'.repeat(40)), entry(2, 32), entry(3, 33, 'f'.repeat(40))];
   const published = await groupRun({prs: {31: {}, 32: {}, 33: {comments: []}}, entries});
@@ -205,6 +212,8 @@ test('a group whose pull requests cannot be determined never passes', async () =
     {entries: [entry(0, 31, d), entry(1, 32)]},                            // not starting at 1
     {entries: [entry(1, 31, d), entry(2, 31)]},                            // one PR twice
     {entries: [{...entry(1, 31, d), pullRequest: null}, entry(2, 32)]},
+    {entries: [null, entry(1, 32)]},                                       // a null node before the group's entry
+    {entries: [entry(1, 31, d), null, entry(2, 32)]},
   ];
   for (const listing of listings) {
     const published = await groupRun(listing);

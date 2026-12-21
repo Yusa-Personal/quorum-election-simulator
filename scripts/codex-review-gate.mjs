@@ -83,7 +83,7 @@ export function membersFromQueue(nodes, sha) {
   const end = nodes.findIndex(e => e?.headCommit?.oid === sha);
   if (end < 0) return null;
   const listed = nodes.slice(0, end + 1);
-  if (!listed.every((e, i) => e.position === i + 1)) return null;
+  if (!listed.every((e, i) => e?.position === i + 1)) return null;
   const members = listed.map(e => ({ number: e.pullRequest?.number, head: e.pullRequest?.headRefOid }));
   const valid = members.every(m => Number.isSafeInteger(m.number) && m.number > 0 && SHA.test(m.head ?? ''));
   return valid && new Set(members.map(m => m.number)).size === members.length ? members : null;

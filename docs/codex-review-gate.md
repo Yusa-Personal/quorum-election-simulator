@@ -77,9 +77,10 @@ A merge queue tests a temporary group commit and needs the status there too, so
   main is ignored.
 - Each group run is keyed by its own commit, so groups never wait behind or
   replace each other.
-- If posting the status fails or the job times out, the group's status stays
-  missing or pending, never success, and the queue drops the PR at its own
-  timeout.
+- If posting a status fails or the job times out, the group's status can be
+  left missing, pending or `error` (the error handler may still post), never
+  success; the queue then drops the PR, at its own timeout when nothing final
+  was posted.
 
 On `merge_group`, GitHub runs the workflow file from the group commit, not from
 main. The script is checked out from main only while the queued PRs leave this
