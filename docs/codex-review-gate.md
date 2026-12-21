@@ -53,6 +53,19 @@ Each run fetches all pages of comments and reviews, reads the current PR, and
 writes to its head SHA rather than the default branch SHA of the event.
 Evaluations for a PR are serialized and recheck the head before publishing.
 
+A merge queue tests a temporary group commit and needs the status there too, so
+`merge_group` events post **Codex Review Gate** on the group's `head_sha`. The
+group's PRs are the queue entries (GraphQL `mergeQueue`) up to and including the
+one whose group commit is that SHA. If no entry has it, the commits of
+`main...head_sha` may stand in, but only when every one is a squash commit
+whose title ends in `(#N)`. Each PR is evaluated afresh from the same APIs, on
+the head it was queued with; a previously posted status is not trusted. The
+status is success only when every PR passes and none changed; otherwise it is
+failure naming the first PR that did not pass, or failure when the group's PRs
+cannot be determined. Each group run is keyed by its own commit, so groups never
+wait behind or replace each other. A `merge_group` run uses the workflow file of
+the group commit, but the script it runs is still checked out from main.
+
 The privileged workflow always checks out main, never PR code, installs no
 project dependencies and uses only read permissions plus `statuses: write`.
 The normal `check` job runs the gate's tests with a read-only token. Do not
@@ -106,7 +119,9 @@ must not resolve Codex's conversations to get past the gate.
 Run `node --test scripts/*.test.mjs`, which includes
 `scripts/codex-review-gate.test.mjs` (also in the `check` job).
 Fixtures cover P0/P1 blocking, P2/P3 advisory, spoofed/malformed/stale summaries,
-old remapped findings, API errors and a head change while checking. Hosted event
+old remapped findings, API errors and a head change while checking, and for
+merge groups all-pass, one failing or pending PR, an undeterminable group, a
+changed head and the commit-title fallback. Hosted event
 and ruleset behavior must additionally be verified after merging and activation;
 a test fixture is not evidence that branch protection is enabled.
 

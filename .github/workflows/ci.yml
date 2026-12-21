@@ -3,6 +3,9 @@ name: CI
 
 on:
   pull_request:
+  # A merge queue requires `check` on its temporary group commit too.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
 
@@ -10,7 +13,9 @@ permissions:
   contents: read
 
 # A newer run on the same ref cancels an older PR run, but a run on main
-# (which may be deploying) is never cancelled.
+# (which may be deploying) is never cancelled. Each merge group has its own
+# gh-readonly-queue/main/pr-N-<sha> ref and is never cancelled, so groups
+# cannot cancel each other.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
