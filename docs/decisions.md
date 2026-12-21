@@ -17,8 +17,9 @@ or one item.
   report, full check and pull request, and every pull request is evaluated
   and merged on its own evidence.
 - **Limits.** At most 10 tending actions and 3 items per run, and nothing new
-  starts more than 45 minutes after the run started, so that a run ends
-  before the next hourly fire. Only the procedure holds these. `max_open`
+  starts more than 45 minutes after the run started. Work begun before then
+  is finished, so a run can overlap the next hourly fire; claims keep two
+  runs off the same item. Only the procedure holds these limits. `max_open`
   and `max_fix_rounds` stay 3 and 3.
 - **Deploys.** Every merge deploys. A run makes a second or later merge only
   when the `CI` run for the current tip of `main` has completed with
