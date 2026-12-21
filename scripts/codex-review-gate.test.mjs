@@ -128,23 +128,26 @@ const groupSha = 'c'.repeat(40);
 const headOf = n => String(n % 10).repeat(40);
 const reviewed = n => ({...summary(), body: summary().body.replace(sha, headOf(n))});
 const entry = (position, number, oid = groupSha) => ({position, headCommit: {oid}, pullRequest: {number, headRefOid: headOf(number)}});
-const squash = n => ({commit: {message: `feat: change ${n} (#${n})\n\nbody`}});
-function groupHarness({prs = {31: {}, 32: {}}, entries, compare, apiError = false} = {}) {
+const merged = {state: 'closed', merged: true};
+// `later` overrides a PR's fields from its second read on (a change during evaluation).
+function groupHarness({prs = {31: {}, 32: {}}, entries, queue, baseRef = 'refs/heads/main', apiError = false} = {}) {
   const numbers = Object.keys(prs).map(Number);
   entries ??= numbers.map((n, i) => entry(i + 1, n, i === numbers.length - 1 ? groupSha : 'd'.repeat(40)));
+  queue = queue === undefined ? {entries: {nodes: entries}} : queue;
   const published = [];
   const reads = {};
+  let queueReads = 0;
   const methods = {comments: () => {}, findings: () => {}, reviews: () => {}};
-  const data = n => ({comments: [reviewed(n)], findings: [], reviews: [], head: headOf(n), state: 'open', ...prs[n]});
+  const data = n => ({comments: [reviewed(n)], findings: [], reviews: [], head: headOf(n), state: 'open', merged: false, ...prs[n], ...(reads[n] > 1 ? prs[n]?.later : {})});
   const github = {
-    graphql: async () => { if (apiError) throw new Error('API unavailable'); return {repository: {mergeQueue: {entries: {nodes: entries}}}}; },
+    graphql: async () => { queueReads++; if (apiError) throw new Error('API unavailable'); return {repository: {mergeQueue: queue}}; },
     rest: {
       pulls: {get: async ({pull_number: n}) => {
-        const pr = data(n); reads[n] = (reads[n] ?? 0) + 1;
-        return {data: {state: pr.state, base: {ref: 'main'}, head: {sha: reads[n] > 1 && pr.changedHead ? 'e'.repeat(40) : pr.head}}};
+        reads[n] = (reads[n] ?? 0) + 1; const pr = data(n);
+        return {data: {state: pr.state, merged: pr.merged, base: {ref: 'main'}, head: {sha: pr.head}}};
       }, listReviewComments: methods.findings, listReviews: methods.reviews},
       issues: {listComments: methods.comments},
-      repos: {createCommitStatus: async status => published.push(status), compareCommits: async () => ({data: compare})},
+      repos: {createCommitStatus: async status => published.push(status)},
     },
     paginate: async (method, {issue_number, pull_number}) => {
       const pr = data(issue_number ?? pull_number);
@@ -152,8 +155,8 @@ function groupHarness({prs = {31: {}, 32: {}}, entries, compare, apiError = fals
     },
   };
   const core = { info: () => {}, summary: {addHeading() {return this;}, addRaw() {return this;}, async write() {}} };
-  const payload = {merge_group: {head_sha: groupSha, base_sha: 'd'.repeat(40), head_ref: 'refs/heads/gh-readonly-queue/main/pr-32-x', base_ref: 'refs/heads/main'}};
-  return {published, args: {github, core, context: {eventName: 'merge_group', repo: {owner: 'owner', repo: 'repo'}, payload, serverUrl: 'https://github.com', runId: 1}}};
+  const payload = {merge_group: {head_sha: groupSha, base_sha: 'd'.repeat(40), head_ref: 'refs/heads/gh-readonly-queue/main/pr-32-x', base_ref: baseRef}};
+  return {published, queueReads: () => queueReads, args: {github, core, context: {eventName: 'merge_group', repo: {owner: 'owner', repo: 'repo'}, payload, serverUrl: 'https://github.com', runId: 1}}};
 }
 const groupRun = async options => { const h = groupHarness(options); await run(h.args); return h.published; };
 
@@ -164,12 +167,25 @@ test('a merge group passes only when every pull request in it passes', async () 
   assert.match(published.at(-1).description, /#31 #32/);
 });
 test('one blocked or pending pull request fails the group and is named', async () => {
-  const blocked = {comments: [reviewed(32)], findings: [finding('[P1] Fix', {original_commit_id: headOf(32)})]};
-  for (const [pr, pattern] of [[blocked, /^#32 failure/], [{comments: [summary()]}, /^#32 pending/], [{comments: []}, /^#32 pending/]]) {
-    const published = await groupRun({prs: {31: {}, 32: pr}});
+  const blocked = n => ({comments: [reviewed(n)], findings: [finding('[P1] Fix', {original_commit_id: headOf(n)})]});
+  const cases = [[{32: blocked(32)}, /^#32 failure/], [{32: {comments: [summary()]}}, /^#32 pending/], [{32: {comments: []}}, /^#32 pending/], [{31: blocked(31)}, /^#31 failure/]];
+  for (const [prs, pattern] of cases) {
+    const published = await groupRun({prs: {31: {}, 32: {}, ...prs}});
     assert.equal(published.at(-1).state, 'failure');
     assert.match(published.at(-1).description, pattern);
   }
+});
+test('an earlier member that merged before or during the run counts as verified', async () => {
+  for (const pr31 of [merged, {later: merged}, {comments: [], ...merged}]) {
+    const published = await groupRun({prs: {31: pr31, 32: {}}});
+    assert.equal(published.at(-1).state, 'success');
+  }
+});
+test('a member closed without merging fails the group, before or during the run', async () => {
+  let published = await groupRun({prs: {31: {state: 'closed'}, 32: {}}});
+  assert.match(published.at(-1).description, /^#31 was closed without merging/);
+  published = await groupRun({prs: {31: {later: {state: 'closed'}}, 32: {}}});
+  assert.match(published.at(-1).description, /^#31 changed during evaluation/);
 });
 test('entries after the group commit are not part of the group', async () => {
   const entries = [entry(1, 31, 'd'.repeat(40)), entry(2, 32), entry(3, 33, 'f'.repeat(40))];
@@ -178,29 +194,46 @@ test('entries after the group commit are not part of the group', async () => {
   assert.doesNotMatch(published.at(-1).description, /#33/);
 });
 test('a group whose pull requests cannot be determined never passes', async () => {
-  const unmapped = {status: 'ahead', total_commits: 2, commits: [squash(31), {commit: {message: 'direct commit'}}]};
-  const truncated = {status: 'ahead', total_commits: 3, commits: [squash(31), squash(32)]};
-  for (const compare of [unmapped, truncated, {status: 'diverged', total_commits: 1, commits: [squash(31)]}, {status: 'ahead', total_commits: 0, commits: []}]) {
-    const published = await groupRun({entries: [], compare});
+  const d = 'd'.repeat(40);
+  const listings = [
+    {queue: null},                                                         // no merge queue
+    {queue: {entries: {nodes: null}}},
+    {entries: []},                                                         // the group's entry is absent
+    {entries: [entry(1, 31, d)]},
+    {entries: [entry(1, 31, d), entry(3, 32)]},                            // gap: position 2 missing
+    {entries: [entry(2, 32, d), entry(1, 31)]},                            // listed out of order
+    {entries: [entry(0, 31, d), entry(1, 32)]},                            // not starting at 1
+    {entries: [entry(1, 31, d), entry(2, 31)]},                            // one PR twice
+    {entries: [{...entry(1, 31, d), pullRequest: null}, entry(2, 32)]},
+  ];
+  for (const listing of listings) {
+    const published = await groupRun(listing);
     assert.deepEqual(published.map(s => s.state), ['pending', 'failure']);
-    assert.match(published.at(-1).description, /Could not determine/);
+    assert.match(published.at(-1).description, /^Could not determine/);
   }
-  const malformed = [{...entry(1, 31), pullRequest: null}];
-  assert.equal((await groupRun({entries: malformed, compare: {status: 'ahead', total_commits: 1, commits: [squash(31)]}})).at(-1).state, 'failure');
-});
-test('without a queue entry, commit titles may identify the group only when every commit maps', async () => {
-  const compare = {status: 'ahead', total_commits: 2, commits: [squash(31), squash(32)]};
-  assert.equal((await groupRun({entries: [], compare})).at(-1).state, 'success');
-  assert.equal((await groupRun({entries: [], compare: {...compare, commits: [squash(31), squash(31)]}})).at(-1).state, 'failure');
 });
 test('a pull request head that changed after queueing or during evaluation fails the group', async () => {
   let published = await groupRun({prs: {31: {}, 32: {head: 'e'.repeat(40)}}});
   assert.match(published.at(-1).description, /^#32 head changed/);
-  published = await groupRun({prs: {31: {changedHead: true}, 32: {}}});
+  published = await groupRun({prs: {31: {later: {head: 'e'.repeat(40)}}, 32: {}}});
   assert.equal(published.at(-1).state, 'failure');
   assert.match(published.at(-1).description, /^#31 changed during evaluation/);
-  published = await groupRun({prs: {31: {}, 32: {state: 'closed'}}});
-  assert.match(published.at(-1).description, /^#32 is not an open/);
+});
+// A queue on another branch is not this gate's: the ruleset requires the status on main only,
+// as the PR path also ignores PRs into other branches. Nothing is read or posted.
+test('a merge group for a branch other than main is left alone', async () => {
+  const h = groupHarness({baseRef: 'refs/heads/release'});
+  await run(h.args);
+  assert.deepEqual(h.published, []);
+  assert.equal(h.queueReads(), 0);
+});
+test('a long group description is cut to the 140-character status limit', async () => {
+  const numbers = Array.from({length: 40}, (_, i) => 100 + i);
+  const published = await groupRun({prs: Object.fromEntries(numbers.map(n => [n, {}]))});
+  assert.equal(published.at(-1).state, 'success');
+  assert.equal(published.at(-1).description.length, 140);
+  assert.ok(published.at(-1).description.startsWith('Every pull request in the group passes: #100 #101'));
+  assert.ok(published.at(-1).description.endsWith('…'));
 });
 test('an API failure in a merge group writes error, never success', async () => {
   const h = groupHarness({apiError: true});

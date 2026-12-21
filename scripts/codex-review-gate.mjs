@@ -75,51 +75,39 @@ const QUEUE_QUERY = `query($owner: String!, $name: String!) {
 }`;
 
 // The group's PRs are the queue entries up to and including the one whose
-// group commit is `sha`. Returns undefined when no entry has that commit
-// (the caller may fall back) and null when the entries are malformed.
+// group commit is `sha`. The entries before it must be listed in order with
+// positions 1, 2, 3 … and no gap, so none can be missing from the listing.
+// Returns null (undeterminable) otherwise, including when no entry has `sha`.
 export function membersFromQueue(nodes, sha) {
-  if (!Array.isArray(nodes)) return undefined;
-  if (!nodes.every(e => Number.isSafeInteger(e?.position))) return null;
-  const entries = [...nodes].sort((a, b) => a.position - b.position);
-  const end = entries.findIndex(e => e.headCommit?.oid === sha);
-  if (end < 0) return undefined;
-  if (new Set(entries.map(e => e.position)).size !== entries.length) return null;
-  const members = entries.slice(0, end + 1).map(e => ({ number: e.pullRequest?.number, head: e.pullRequest?.headRefOid }));
+  if (!Array.isArray(nodes)) return null;
+  const end = nodes.findIndex(e => e?.headCommit?.oid === sha);
+  if (end < 0) return null;
+  const listed = nodes.slice(0, end + 1);
+  if (!listed.every((e, i) => e.position === i + 1)) return null;
+  const members = listed.map(e => ({ number: e.pullRequest?.number, head: e.pullRequest?.headRefOid }));
   const valid = members.every(m => Number.isSafeInteger(m.number) && m.number > 0 && SHA.test(m.head ?? ''));
   return valid && new Set(members.map(m => m.number)).size === members.length ? members : null;
 }
 
-// Fallback: every commit of main...group must be a squash commit titled "... (#N)".
-// The queued head is unknown here, so `head` is null. Returns null unless every commit maps.
-export function membersFromCompare(compare) {
-  const commits = compare?.commits;
-  if (compare?.status !== 'ahead' || !Array.isArray(commits) || commits.length === 0 ||
-      compare.total_commits !== commits.length) return null;
-  const numbers = commits.map(c => Number((c.commit?.message || '').split('\n')[0].match(/\(#(\d+)\)$/)?.[1]));
-  if (!numbers.every(n => Number.isSafeInteger(n) && n > 0) || new Set(numbers).size !== numbers.length) return null;
-  return numbers.map(number => ({ number, head: null }));
-}
-
 const short = description => description.length <= 140 ? description : `${description.slice(0, 139)}…`;
+// A member merged into main has already passed its own group.
+const mergedIntoMain = pr => pr.merged === true && pr.base.ref === 'main';
 
 // The group's verdict: success only if every PR in it passes on its queued head.
-async function groupVerdict({ github, core, repo, sha }) {
+async function groupVerdict({ github, repo, sha }) {
   const queue = await github.graphql(QUEUE_QUERY, { owner: repo.owner, name: repo.repo });
-  let members = membersFromQueue(queue?.repository?.mergeQueue?.entries?.nodes, sha);
-  if (members === undefined) {
-    core.info('Group commit not among the queue entries; falling back to the compared commit titles.');
-    members = membersFromCompare((await github.rest.repos.compareCommits({ ...repo, base: 'main', head: sha, per_page: 100 })).data);
-  }
-  if (!members) return result('failure', 'Could not determine the pull requests in this merge group');
-  for (const { number, head: queued } of members) {
+  const members = membersFromQueue(queue?.repository?.mergeQueue?.entries?.nodes, sha);
+  if (!members) return result('failure', 'Could not determine the pull requests of this merge group');
+  for (const { number, head } of members) {
     const getPR = async () => (await github.rest.pulls.get({ ...repo, pull_number: number })).data;
     const pr = await getPR();
-    const head = queued ?? pr.head.sha;
-    if (pr.state !== 'open' || pr.base.ref !== 'main') return result('failure', `#${number} is not an open pull request into main`);
+    if (mergedIntoMain(pr)) continue;
+    if (pr.state !== 'open' || pr.base.ref !== 'main') return result('failure', `#${number} was closed without merging or does not target main`);
     if (pr.head.sha !== head) return result('failure', `#${number} head changed after it was queued`);
     const verdict = await assess({ github, repo, number, sha: head });
     if (verdict.state !== 'success') return result('failure', `#${number} ${verdict.state}: ${verdict.description}`);
     const latest = await getPR();
+    if (mergedIntoMain(latest)) continue;
     if (latest.head.sha !== head || latest.state !== 'open') return result('failure', `#${number} changed during evaluation`);
   }
   return result('success', `Every pull request in the group passes: ${members.map(m => `#${m.number}`).join(' ')}`);
@@ -138,7 +126,7 @@ async function runMergeGroup({ github, context, core }) {
   });
   await publish(result('pending', 'Checking every pull request in the merge group'));
   try {
-    const verdict = await groupVerdict({ github, core, repo, sha });
+    const verdict = await groupVerdict({ github, repo, sha });
     await publish(verdict);
     await core.summary.addHeading(CONTEXT).addRaw(`Merge group ${sha}\n\n${verdict.state}: ${verdict.description}\n`).write();
     core.info(`${verdict.state}: ${verdict.description}`);
