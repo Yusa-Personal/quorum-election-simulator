@@ -1,9 +1,11 @@
-# Night runner (version 1.0)
+# Night runner (version 1.1)
 
 This is the complete procedure for the unattended Claude Code cloud task.
-A run tends at most one pull request while R3 is Enabled. It then takes at
-most one queue item through implementation, critic review and a pull request
-into `main`.
+While R3 is Enabled a run first tends runner pull requests: one while R4 is
+not Enabled, and one after another up to the limits of section 8 while it is.
+It then takes queue items through implementation, critic review and a pull
+request into `main` in the same way: one item, or one after another up to
+those limits (section 3.1).
 Each merge deploys the WebAssembly site to Cloudflare Pages in production
 (decision 2026-11-15 "Night runner").
 
@@ -27,8 +29,8 @@ Each merge deploys the WebAssembly site to Cloudflare Pages in production
 - **Never.** A run never force-pushes, deletes a branch, approves a pull
   request, enables auto-merge, resolves a review conversation, changes
   repository settings, creates a tag or a release, opens or edits an issue,
-  or touches a pull request other than the one it opens or tends. It pushes
-  only the `claude/item-<id>` branch of the item it claims or tends.
+  or touches a pull request other than the ones it opens or tends. It pushes
+  only the `claude/item-<id>` branches of the items it claims or tends.
 
 ## 2. Queue
 
@@ -111,7 +113,7 @@ section 1: the run exits and reports why, writing nothing more.
       site may be broken or undeployed, and that is the owner's to look at. A
       run still in progress does not stop preflight.
    4. If rollout step R3 (section 9) is **Enabled**, tend open runner pull
-      requests (section 6).
+      requests (section 6), once or as section 3.1 says.
 2. **Select.** Run `pick` and act on its answer:
    - `item`: claim the item `id` in step 3; the answer's `baseSha` is the base
      from here on.
@@ -119,7 +121,8 @@ section 1: the run exits and reports why, writing nothing more.
      names it and asks nothing of the owner.
    - `stop` with any other reason (`orphaned-claim`, `open-cap`): exit and
      report the reason and its `detail`.
-   - `none`: exit, having written nothing.
+   - `none`: exit. A run that has written nothing exits having written
+     nothing more.
 
    Name each entry of the answer's `skipped` in the run summary.
 3. **Claim** the item by creating `claude/item-<id>` at the base with one
@@ -139,8 +142,41 @@ section 1: the run exits and reports why, writing nothing more.
 8. **Decide the outcome** (section 4.4).
 9. **Push** without force and **open a ready-for-review pull request** into
    `main` with the body of section 7. Title: a summary of the item, prefixed
-   `[FAILED] ` or `[NEEDS-DECISION] ` as section 4.4 says. Print the run
-   summary (the `## Outcome` and `## Run` sections of the body) and stop.
+   `[FAILED] ` or `[NEEDS-DECISION] ` as section 4.4 says. While R4 is not
+   **Enabled**, print the run summary (the `## Outcome` and `## Run` sections
+   of the body) and stop. While it is, go on as section 3.1 says.
+
+### 3.1 Repeating (rollout step R4)
+
+While the status cell of rollout step R4 (section 9) does not begin with
+**Enabled**, a run takes at most one section 6 action and one item, as
+above. While it is **Enabled**:
+
+- **Tending.** In step 1.4, after acting on an answer of `tend` as section 6
+  says, the run runs `tend` again. It stops tending and goes on to step 2
+  when `tend` answers `none`, when a merge is held back (below), or when the
+  section 8 limits are reached. `tend` passes over a pull request that waits
+  for its checks or its review, so a pull request just fixed or updated is
+  not acted on again until its new head has that evidence.
+- **Merges after the first.** Each merge deploys the site. Before the run
+  runs `merge` when it has already merged a pull request, it reads the latest
+  run of the `CI` workflow for a push to `main`, as in step 1.3. When that
+  run is not for the current tip of `main`, has not completed, or concluded
+  anything other than `success`, the merge is held back: the run changes
+  nothing on that pull request, stops tending and goes on to step 2. A later
+  run merges it.
+- **Items.** After step 9 the run returns to a clean checkout of `main`, as
+  at the end of section 6, and goes back to step 2. It stops when `pick`
+  answers anything but `item`, or when the section 8 limits are reached.
+  Every item has its own claim, branch, critic review, report, full check and
+  pull request; nothing found or tested for one item counts for another.
+- **Ending.** Every exit in this section and in section 3 ends the whole
+  run. An exit for unknown state (section 1) leaves the claims and pull
+  requests already made as they are.
+- **Run summary.** At the end the run prints one summary: its start and end
+  (UTC); each `tend` answer it acted on, with the pull request, the action
+  and the result; each merge held back and why; and for each item claimed,
+  its id, its pull request and the `## Outcome` line of that pull request.
 
 ## 4. Checks and outcome
 
@@ -306,7 +342,8 @@ answer:
   entry of its `reasons`.
 
 Whatever the action, unless the run has exited, it then returns to a clean
-checkout of `main` before step 2 of section 3: it aborts an unfinished merge, discards
+checkout of `main` before step 2 of section 3, or before the next `tend`
+under section 3.1: it aborts an unfinished merge, discards
 uncommitted and untracked files, fetches `main` and checks it out. A merged
 item satisfies its dependents' `dependsOn`, so the same run may claim the next
 item of a chain.
@@ -346,12 +383,19 @@ Base <sha>, tip <sha>, started and ended (UTC), trigger (schedule or manual)
 
 ## 8. Limits and scheduled task settings
 
-- One item per run, plus at most one section 6 action taken before the
-  open-pull-request cap is checked, so that tending can clear a full queue.
+- While R4 is not **Enabled**: one item per run, plus at most one section 6
+  action taken before the open-pull-request cap is checked, so that tending
+  can clear a full queue.
+- While R4 is **Enabled** (section 3.1): at most 10 section 6 actions and 3
+  items per run, and no section 6 action and no claim begins more than 45
+  minutes after the run started, so that a run ends before the next hourly
+  fire.
 - The open-pull-request cap and the fix-round cap are the `runner` lane's
   `max_open` and `max_fix_rounds` in `.agent-line/manifest.json`: 3 and 3.
-- A turn or wall-clock cap cannot be enforced from outside the session. The
-  bounds are the two above and the subscription's own limits.
+- A turn or wall-clock cap cannot be enforced from outside the session: the
+  limits above that this file sets hold only because a run follows it. The
+  other bounds are the two caps of the manifest and the subscription's own
+  limits.
 
 For the owner only, see [task settings and prompt](decisions.md#scheduled-task-settings).
 
@@ -371,3 +415,4 @@ R2 is the owner's job, not a check the run makes.
 | R1 | The task exists with its schedule disabled; one supervised manual run with a small item | Enabled (2026-11-15, pull request #23) |
 | R2 | The schedule | Enabled |
 | R3 | Section 6: tending and merging | Enabled |
+| R4 | Section 3.1: more than one section 6 action and more than one item per run | Enabled |

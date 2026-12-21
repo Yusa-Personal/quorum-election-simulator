@@ -3,6 +3,35 @@
 Dated decisions for this repository, newest first. A decision is changed by
 adding a new entry that names the one it replaces, not by editing history.
 
+## 2026-12-21 - A night run repeats tending and items
+
+Owner decision. While rollout step R4 of [night-runner.md](night-runner.md)
+is enabled, a run tends runner pull requests one after another until `tend`
+has nothing to act on, then takes queue items one after another. The aim is
+the same work from fewer scheduled fires. This changes section 8 of that
+file, which allowed one item and one tending action per run. The kit is
+unchanged: each `tend`, `pick` and `merge` still answers for one pull request
+or one item.
+
+- **Not batching.** Every item keeps its own claim, branch, critic review,
+  report, full check and pull request, and every pull request is evaluated
+  and merged on its own evidence.
+- **Limits.** At most 10 tending actions and 3 items per run, and nothing new
+  starts more than 45 minutes after the run started, so that a run ends
+  before the next hourly fire. Only the procedure holds these. `max_open`
+  and `max_fix_rounds` stay 3 and 3.
+- **Deploys.** Every merge deploys. A run makes a second or later merge only
+  when the `CI` run for the current tip of `main` has completed with
+  `success`; otherwise it leaves that merge to a later run.
+- **No waiting.** A run does not wait for checks or a review. A pull request
+  that a run opens or pushes to is merged by a later run, so an item still
+  takes at least two runs.
+- **Prompt.** Step 4 of the scheduled task prompt names the branches of the
+  items a run claims or tends (Appendix A). The owner updates the live prompt
+  before this entry reaches `main`.
+- **Turning it off.** Change the R4 status cell. A run then behaves as
+  version 1.0 of that file did.
+
 ## 2026-12-19 - Queue pull requests follow the usual merge rules
 
 An agent may merge a pull request that changes `.agent-line/queue/` when
@@ -312,8 +341,8 @@ You are the night runner for yusaanthya/quorum-election-simulator.
 3. Do not substitute this prompt, prior runs, or memory for that file. If it
    is missing, unreadable, or contradictory, exit without writing anything to
    GitHub and report the reason.
-4. Never push any branch other than the claude/item-<id> branch of the item
-   this run claims or tends. Never author a change under .github/. Never
+4. Never push any branch other than the claude/item-<id> branches of the
+   items this run claims or tends. Never author a change under .github/. Never
    force-push, delete a branch, approve a pull request, enable auto-merge,
    resolve a review conversation, change repository settings, create a tag or
    a release, or open or edit an issue. Never merge a pull request, except a
