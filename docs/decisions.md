@@ -35,16 +35,27 @@ queue items.
   is part of that message only when it is a line of the body at the time the
   merge queue builds the merge group. A run writes the line into the body
   just before its own `merge` call for that pull request. It removes the line
-  whenever the pull request is then not in the merge queue: the hand-off was
-  refused, or the pull request was removed from the merge queue later. When
-  the result of the hand-off cannot be read (`enqueue-unknown`), the run
-  leaves the line, because removing it from a pull request that is in the
-  merge queue would land a runner hand-off without it. A later run removes
-  the line if the pull request turns out not to be in the merge queue.
+  at once when the hand-off is refused. When the pull request is removed from
+  the merge queue later, usually after that run has ended, the line stays
+  until the `tend` answer of a later run lists the pull request, and that run
+  removes it. When the result of the hand-off cannot be read
+  (`enqueue-unknown`), the run leaves the line, because removing it from a
+  pull request that is in the merge queue would land a runner hand-off
+  without it; a later run removes it in the same way if the pull request is
+  not in the merge queue. Each run summary names the open runner pull
+  requests that still carry the line and are not known to be in the merge
+  queue. The owner removes the line before adding such a pull request to the
+  merge queue by hand.
 - **Limits of one run.** At most 10 section 6 actions and 3 items, and nothing
   new starts more than 45 minutes after the run started. These are the limits
   of pull request #88. Only the procedure holds them. `max_open` and
   `max_fix_rounds` stay 3 and 3.
+- **Faults that are not the pull request's.** When `merge` refuses with
+  `squash-settings` (the repository settings above are not in place) or
+  `kit-mismatch` (the kit checkout is not the pinned commit), the run reports
+  it in the run summary and stops tending. It does not prefix the title
+  `[NEEDS-DECISION] `. Before, `kit-mismatch` got that prefix like any other
+  refusal.
 - **No deploy check between hand-offs.** Pull request #88 let a second merge
   wait until the deploy of the first had succeeded. That rule is not taken
   over: the merge queue checks each merge group before `main` moves.
@@ -56,6 +67,13 @@ queue items.
   and the kit reaches the merge queue through REST.
 - **Unchanged.** The Go module path `github.com/Anthya1104/quorum-election-cli`
   and who may ask for a merge.
+- **Activation.** The routine is paused, and the steps come in this order:
+  the repository is transferred; the squash commit message is set to the pull
+  request title and body; the pull request that adds this entry is merged;
+  the merge queue rule is added to the `main` ruleset; the owner replaces the
+  live prompt of the routine with Appendix A; the routine is re-enabled. The
+  routine stays paused until its prompt is replaced, because the old prompt
+  names the old repository and the branch of one item.
 - **Consequences the owner accepts.**
   - A run usually ends before the merge queue has merged what the run handed
     over. The run summary lists hand-offs apart from pull requests that have

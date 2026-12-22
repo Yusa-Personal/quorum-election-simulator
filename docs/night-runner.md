@@ -38,7 +38,10 @@ is always called the merge queue.
   request, enables auto-merge, resolves a review conversation, changes
   repository settings, creates a tag or a release, opens or edits an issue,
   or touches a pull request other than the ones it opens or tends. It pushes
-  only the `claude/item-<id>` branches of the items it claims or tends.
+  only the `claude/item-<id>` branches of the items it claims or tends. One
+  exception: a run removes the marker line of section 6 from the body of any
+  open `claude/item-<id>` pull request where that section says so, also from
+  one that is the owner's.
 
 ## 2. Queue
 
@@ -113,18 +116,24 @@ command exits non-zero without its answer, that is unknown state under
 section 1: the run exits and reports why, writing nothing more.
 
 **GitHub calls.** A run's session is refused GitHub's GraphQL API (HTTP 403).
-`gh pr create`, `gh pr view`, `gh pr edit` and `gh pr merge` use that API, so
-a run never runs them. Apart from `git` and the kit commands, a run reads and
-writes pull requests with these REST calls, where `<repo>` is
-`repos/Yusa-Personal/quorum-election-simulator` and `<file>` is a file outside
-the checkout that holds one JSON object:
+The only `gh` command a run types is `gh api` with a REST path; the kit
+commands use the same form inside. A run uses no `gh pr`, `gh issue` or
+`gh repo` command and never `gh api graphql`, because those need GraphQL.
+Apart from `git` and the kit commands, a run reads and writes pull requests
+with the calls below. `<repo>` is `repos/Yusa-Personal/quorum-election-simulator`.
+Each `<file>` is a file outside the checkout that holds the text exactly as
+GitHub is to store it: plain text, with its line breaks, and no JSON encoding
+or shell quoting. `-F <field>=@<file>` sends the content of the file as that
+field. A title file holds one line with no line break at its end.
 
 | What | Call |
 | --- | --- |
 | Read a pull request (`title`, `body`, `state`, `merged`, `merge_commit_sha`) | `gh api <repo>/pulls/<n>` |
-| Change its title or its body | `gh api -X PATCH <repo>/pulls/<n> --input <file>`, with `{"title": "<new title>"}` or `{"body": "<new body>"}` |
-| Open a pull request | `gh api -X POST <repo>/pulls --input <file>`, with `{"title": "<title>", "head": "claude/item-<id>", "base": "main", "body": "<body>", "draft": false}` |
-| Post a comment | `gh api -X POST <repo>/issues/<n>/comments --input <file>`, with `{"body": "<text>"}` |
+| List the open pull requests into `main` (each with `number`, `head.ref`, `body`) | `gh api "<repo>/pulls?state=open&base=main&per_page=100"` |
+| Change its body | `gh api --method PATCH <repo>/pulls/<n> -F body=@<file>` |
+| Change its title | `gh api --method PATCH <repo>/pulls/<n> -F title=@<file>` |
+| Open a pull request | `gh api --method POST <repo>/pulls -f head=claude/item-<id> -f base=main -F title=@<title file> -F body=@<body file>` |
+| Post a comment | `gh api --method POST <repo>/issues/<n>/comments -F body=@<file>` |
 
 A call that fails is unknown state under section 1, unless the step that
 makes it says what to do instead.
@@ -176,7 +185,8 @@ makes it says what to do instead.
    check and pull request; nothing found or tested for one item counts for
    another.
 10. **Run summary.** Read once each pull request this run handed to the merge
-    queue (section 6, **Merge**); wait for nothing. Then print one summary and
+    queue (section 6, **Merge**), and list the open pull requests into `main`
+    once (above, "GitHub calls"); wait for nothing. Then print one summary and
     stop. It holds:
     - the run's start and end (UTC) and why the run ended;
     - each section 6 action: the pull request, the `action` and what came of
@@ -194,6 +204,14 @@ makes it says what to do instead.
       with the reason's code and `detail`;
     - each pull request from which the run removed the marker line, and each
       one where that removal failed;
+    - under **Marker line still in the body**, each pull request of that list
+      whose `head.ref` begins with `claude/item-` and whose `body` has the
+      marker line of section 6, unless the last `tend` or `merge` answer of
+      this run about it says that it is in the merge queue (`queued: true`, or
+      a reason with code `in-merge-queue`). Under them write: "Remove the line
+      `Auto-Merged-By: quorum-night-runner` from the body before you add one
+      of these pull requests to the merge queue by hand." When the list could
+      not be read, write **marker lines not read** instead;
     - each entry of the `skipped` of every `pick` answer;
     - each item claimed: its id, its pull request and the `## Outcome` line of
       that pull request.
@@ -262,7 +280,9 @@ must answer for a `blocked` item, and is empty otherwise.
 | `no-op` | the report says `no-op` | none |
 | `done` | everything else | none |
 
-First match wins. A prefixed pull request is the owner's: no run tends it.
+First match wins. A prefixed pull request is the owner's: no run tends it. A
+run changes nothing on it except to remove a marker line where section 6 says
+so.
 
 ## 5. Critic review
 
@@ -308,7 +328,8 @@ is `claude/item-<id>` **in this repository** and whose base is `main`, oldest
 first; a pull request from a fork is never one of them. Its answer names at
 most one pull request (`pr`, with its head commit `headSha`) and an `action`.
 Drafts, pull requests with a `[FAILED] ` or `[NEEDS-DECISION] ` prefix, and
-items with `merge: owner` are the owner's, and `tend` passes over them; the
+items with `merge: owner` are the owner's, and `tend` passes over them (a run
+still removes a marker line from them, below); the
 owner takes a pull request out of this section by converting it to a draft or
 adding the prefix. `tend` also passes over a pull request that is in the merge
 queue; such a pull request has a reason with code `in-merge-queue`. Each pull
@@ -360,6 +381,14 @@ After each `tend` answer, before acting on it, remove the marker line from:
   this run has run `merge` for. This clears a line that an earlier run left
   behind.
 
+A run removes a stale line only at these points and in **Merge**. So a line
+can stay for some time after its pull request left the merge queue. The merge
+queue usually removes a pull request after the run that handed it over has
+ended, and then the line stays until the `tend` answer of a later run lists
+that pull request. `tend` stops at the first pull request that needs an
+action, so an answer does not list the pull requests opened after that one.
+The run summary names the lines that are still there (section 3, step 10).
+
 **Fix.** Check out the branch. If a reason has verdict `fix:ci`, first run the
 full check on the head merged locally with the current `main`; if it passes,
 the failure did not reproduce: prefix the title `[NEEDS-DECISION] ` and add
@@ -397,7 +426,8 @@ stop tending.
 opens and does not review later commits on its own
 ([codex-review-gate.md](codex-review-gate.md), "Review after a push"). After a
 push under Fix or Update, post one comment whose whole text is the reviewer's
-mention followed by the word `review`. Post it once per pushed head, and never
+mention followed by the word `review`, with the comment call of section 3
+("GitHub calls"). Post it once per pushed head, and never
 while a merge of that pull request is in progress.
 
 **Merge.** This hands the pull request to the merge queue. In order:
@@ -424,8 +454,12 @@ while a merge of that pull request is in progress.
      line and change nothing on the pull request. Record the pull request, its
      `headSha` and the UTC time for the run summary.
    - `reasons` that hold code `in-merge-queue`: the pull request entered the
-     merge queue after `tend` answered. Leave the marker line, change nothing,
-     and name it in the run summary as already in the merge queue.
+     merge queue after `tend` answered. If step 1 of this **Merge** wrote the
+     marker line, someone else handed the pull request over: remove the line,
+     so that it does not land with their hand-off. If the line was in the
+     body before step 1, as it is when this run already got `queued: true` for
+     this pull request, leave it. Change nothing else, and name the pull
+     request in the run summary as already in the merge queue.
    - `reason` `enqueue-unknown`: the request may have been sent, and its
      result could not be read, so the pull request may be in the merge queue.
      Leave the marker line: if it were removed from a pull request that is in
