@@ -10,7 +10,7 @@ runner merge" and the 2026-12-19 decision "Queue pull requests follow the
 usual merge rules". An item marked `merge: owner` keeps the night runner
 from merging the resulting pull request or adding it to a merge queue.
 The owner may ask an interactive agent to merge that pull request under the
-[agent rules](../AGENTS.md#agent-pipeline). In a personally owned repository,
+[agent rules](../AGENTS.md#agent-pipeline). In this repository,
 naming the pull request in an explicit `pr-review-loop` invocation counts as
 a merge request unless the owner limits the task to review. A request to
 list or prioritize pull requests grants no merge authority. The rules for

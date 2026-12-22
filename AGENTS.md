@@ -15,7 +15,7 @@ write to this repository.
 - For a pull request implementing an item with `merge: owner`, the night
   runner opens the pull request and leaves it for the owner. An interactive
   agent may merge it when the owner names that pull request in this session
-  and asks for a merge. While this repository belongs to a personal account,
+  and asks for a merge. In this repository,
   the owner's explicit invocation of `pr-review-loop` for that pull request
   also counts as a merge request. Respect any review-only limit and any
   separate requirement for personal action. Independent review must clear
