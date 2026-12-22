@@ -119,8 +119,8 @@ section 1: the run exits and reports why, writing nothing more.
 The only `gh` command a run types is `gh api` with a REST path; the kit
 commands use the same form inside. A run uses no `gh pr`, `gh issue` or
 `gh repo` command and never `gh api graphql`, because those need GraphQL.
-Apart from `git` and the kit commands, a run reads and writes pull requests
-with the calls below. `<repo>` is `repos/Yusa-Personal/quorum-election-simulator`.
+Apart from `git` and the kit commands, a run reads and writes GitHub with the
+calls below. `<repo>` is `repos/Yusa-Personal/quorum-election-simulator`.
 Each `<file>` is a file outside the checkout that holds the text exactly as
 GitHub is to store it: plain text, with its line breaks, and no JSON encoding
 or shell quoting. `-F <field>=@<file>` sends the content of the file as that
@@ -134,6 +134,19 @@ field. A title file holds one line with no line break at its end.
 | Change its title | `gh api --method PATCH <repo>/pulls/<n> -F title=@<file>` |
 | Open a pull request | `gh api --method POST <repo>/pulls -f head=claude/item-<id> -f base=main -F title=@<title file> -F body=@<body file>` |
 | Post a comment | `gh api --method POST <repo>/issues/<n>/comments -F body=@<file>` |
+| Read the latest completed `CI` run for a push to `main` (`workflow_runs[0].conclusion`) | `gh api "<repo>/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1"` |
+
+To change a title or a body, a run first reads it into a file with this
+command, where `<field>` is `title` or `body`:
+
+```sh
+gh api <repo>/pulls/<n> | node -e 'const fs=require("fs");const v=JSON.parse(fs.readFileSync(0,"utf8"))[process.argv[1]];fs.writeFileSync(process.argv[2],v??"")' <field> <file>
+```
+
+The file then holds the field exactly as GitHub stores it, with no line break
+added, and it is empty for an empty body. The run edits the file and sends it
+with the change call of the table. Every step of this file that changes a
+title or a body does it in this way.
 
 A call that fails is unknown state under section 1, unless the step that
 makes it says what to do instead.
@@ -143,7 +156,9 @@ makes it says what to do instead.
    1. The repository is `Yusa-Personal/quorum-election-simulator`; otherwise exit.
    2. Fetch and check out `main`; record its commit as the base. Fetch the kit
       (above).
-   3. Read the latest completed run of the `CI` workflow for a push to `main`.
+   3. Read the latest completed run of the `CI` workflow for a push to `main`
+      (above, "GitHub calls"; its conclusion is the field
+      `workflow_runs[0].conclusion`).
       If it concluded anything other than `success`, exit and report it: the
       site may be broken or undeployed, and that is the owner's to look at. A
       run still in progress does not stop preflight.
@@ -204,7 +219,8 @@ makes it says what to do instead.
       with the reason's code and `detail`;
     - each pull request from which the run removed the marker line, and each
       one where that removal failed;
-    - under **Marker line still in the body**, each pull request of that list
+    - under **Marker line still in the body, not known to be in the merge
+      queue**, each pull request of that list
       whose `head.ref` begins with `claude/item-` and whose `body` has the
       marker line of section 6, unless the last `tend` or `merge` answer of
       this run about it says that it is in the merge queue (`queued: true`, or
@@ -360,7 +376,7 @@ belongs in a body only from the run's own hand-off (**Merge**, below) until
 the merge queue merges the pull request. A line left in the body lands with
 whoever merges the pull request next.
 
-To **remove the marker line** from a pull request, read the pull request
+To **remove the marker line** from a pull request, read its body into a file
 (section 3, "GitHub calls"). If no line of its `body` equals the marker line,
 write nothing. Otherwise delete each such line, and the empty line before it
 if there is one, and write the new `body` with the `PATCH` call. A line that
@@ -387,7 +403,8 @@ queue usually removes a pull request after the run that handed it over has
 ended, and then the line stays until the `tend` answer of a later run lists
 that pull request. `tend` stops at the first pull request that needs an
 action, so an answer does not list the pull requests opened after that one.
-The run summary names the lines that are still there (section 3, step 10).
+The run summary names the pull requests that still carry the line and are not
+known to be in the merge queue (section 3, step 10).
 
 **Fix.** Check out the branch. If a reason has verdict `fix:ci`, first run the
 full check on the head merged locally with the current `main`; if it passes,
@@ -432,8 +449,8 @@ while a merge of that pull request is in progress.
 
 **Merge.** This hands the pull request to the merge queue. In order:
 
-1. **Write the marker line.** Read the pull request (section 3, "GitHub
-   calls"). If no line of its `body` equals the marker line, append an empty
+1. **Write the marker line.** Read the body of the pull request into a file
+   (section 3, "GitHub calls"). If no line of its `body` equals the marker line, append an empty
    line and the marker line to the end of `body` and write it with the `PATCH`
    call. Change nothing else in the body.
 2. **Run the kit's `merge`** with `--pr` set to the answer's `pr`. It
