@@ -1,3 +1,4 @@
+import { t, type MessageKey } from "../i18n/index";
 import type { ClusterState, MemberState } from "../sim/state";
 
 export interface HudActions {
@@ -36,7 +37,12 @@ const hollow = svg(`<circle cx="12" cy="12" r="5" fill="none" stroke-width="1.6"
 const pulse = svg(`<circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="1.3" opacity=".6"/>`);
 const chevron = svg(`<path d="M6.5 9.5l5.5 5.5 5.5-5.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`);
 
-const ROLE_TEXT: Record<string, string> = { leader: "隊長", candidate: "候選人", follower: "追隨者", down: "停止" };
+const ROLE_TEXT: Record<string, MessageKey> = {
+  leader: "role.leader",
+  candidate: "role.candidate",
+  follower: "role.follower",
+  down: "role.down",
+};
 
 /**
  * Formats a clock factor for display with at most two decimals and no trailing zeros,
@@ -77,71 +83,72 @@ export class Hud {
   /** The automatic slow motion switch of the last clock event; its button acts on it. */
   private autoSlow = true;
 
-  constructor(root: HTMLElement, sourceLabel: string, actions: HudActions) {
+  /** @param sourceLabelKey The text key of the event source, which sim/ cannot resolve itself. */
+  constructor(root: HTMLElement, sourceLabelKey: MessageKey, actions: HudActions) {
     root.innerHTML = `
       <section class="panel title-card">
         <header class="masthead">
           <h1>Quorum<span>Kitties</span></h1>
-          <p class="subtitle">Raft leader election · 每位成員就是一個節點</p>
+          <p class="subtitle">${t("hud.subtitle")}</p>
         </header>
         <div class="rule" aria-hidden="true"><i></i></div>
         <dl class="stats">
-          <div><dt>任期 Term</dt><dd data-k="term">0</dd></div>
-          <div><dt>隊長 Leader</dt><dd data-k="leader">—</dd></div>
-          <div><dt>運作中</dt><dd data-k="alive">0 / 0</dd></div>
-          <div><dt>過半門檻</dt><dd data-k="majority">0 票</dd></div>
+          <div><dt>${t("hud.stat.term")}</dt><dd data-k="term">0</dd></div>
+          <div><dt>${t("hud.stat.leader")}</dt><dd data-k="leader">—</dd></div>
+          <div><dt>${t("hud.stat.alive")}</dt><dd data-k="alive">0 / 0</dd></div>
+          <div><dt>${t("hud.stat.majority")}</dt><dd data-k="majority">${t("hud.votes", { n: 0 })}</dd></div>
         </dl>
-        <ul class="roster" data-k="roster" aria-label="成員狀態"></ul>
+        <ul class="roster" data-k="roster" aria-label="${t("hud.roster.label")}"></ul>
         <div class="controls">
-          <span class="ctl-label" aria-hidden="true">成員數</span>
-          <div class="segmented" role="group" aria-label="成員數量">
-            ${MEMBER_CHOICES.map((n) => `<button type="button" data-n="${n}" aria-label="${n} 位成員">${n}</button>`).join("")}
+          <span class="ctl-label" aria-hidden="true">${t("hud.members.label")}</span>
+          <div class="segmented" role="group" aria-label="${t("hud.members.group")}">
+            ${MEMBER_CHOICES.map((n) => `<button type="button" data-n="${n}" aria-label="${t("hud.members.choice", { n })}">${n}</button>`).join("")}
           </div>
           <span class="spacer"></span>
-          <button type="button" class="btn" data-action="restart">重新開局</button>
-          <button type="button" class="btn btn-primary" data-action="kill-leader">讓隊長下線</button>
+          <button type="button" class="btn" data-action="restart">${t("hud.restart")}</button>
+          <button type="button" class="btn btn-primary" data-action="kill-leader">${t("hud.killLeader")}</button>
         </div>
         <div class="controls">
-          <span class="ctl-label" aria-hidden="true">慢動作</span>
-          <div class="segmented" role="group" aria-label="慢動作">
+          <span class="ctl-label" aria-hidden="true">${t("hud.speed.label")}</span>
+          <div class="segmented" role="group" aria-label="${t("hud.speed.group")}">
             ${SCALE_CHOICES.map((n) => `<button type="button" data-scale="${n}">${n}×</button>`).join("")}
           </div>
           <span class="spacer"></span>
-          <button type="button" class="btn" data-action="pause" aria-pressed="false">暫停</button>
+          <button type="button" class="btn" data-action="pause" aria-pressed="false">${t("hud.pause")}</button>
         </div>
         <div class="controls">
-          <button type="button" class="btn" data-action="auto-slow" aria-pressed="true">選舉時自動放慢</button>
+          <button type="button" class="btn" data-action="auto-slow" aria-pressed="true">${t("hud.autoSlow")}</button>
           <span class="spacer"></span>
-          <button type="button" class="btn" data-action="split-vote" title="讓兩位成員在同一任期同時參選。若沒有人拿到過半票（過半以總成員數計），逾時後會進入下一任期">兩位同時參選</button>
+          <button type="button" class="btn" data-action="split-vote" title="${t("hud.splitVote.title")}">${t("hud.splitVote")}</button>
         </div>
         <p class="conn" data-k="conn"><i></i><span data-k="source"></span></p>
       </section>
       <div class="dock">
-        <section class="panel feed" data-k="feed-card" aria-label="事件紀錄">
+        <section class="panel feed" data-k="feed-card" aria-label="${t("hud.feed.label")}">
           <header class="panel-head">
-            <h2>事件紀錄</h2>
-            <button type="button" class="chip-btn legend-toggle" data-action="legend" aria-expanded="false" aria-controls="hud-legend">圖例</button>
-            <button type="button" class="chip-btn icon feed-toggle" data-action="feed" aria-expanded="true" aria-controls="hud-feed" aria-label="展開或收合事件紀錄">${chevron}</button>
+            <h2>${t("hud.feed.title")}</h2>
+            <button type="button" class="chip-btn legend-toggle" data-action="legend" aria-expanded="false" aria-controls="hud-legend">${t("hud.legend.toggle")}</button>
+            <button type="button" class="chip-btn icon feed-toggle" data-action="feed" aria-expanded="true" aria-controls="hud-feed" aria-label="${t("hud.feed.toggle")}">${chevron}</button>
           </header>
           <ul class="feed-list" id="hud-feed" data-k="feed" aria-live="polite"></ul>
         </section>
-        <section class="panel legend" id="hud-legend" data-k="legend" aria-label="圖例">
-          <h2>圖例</h2>
+        <section class="panel legend" id="hud-legend" data-k="legend" aria-label="${t("hud.legend.label")}">
+          <h2>${t("hud.legend.title")}</h2>
           <div class="legend-cols">
             <ul>
-              <li><span class="ico ico-leader">${crown}</span>隊長</li>
-              <li><span class="ico ico-candidate">${circle}</span>候選人</li>
-              <li><span class="ico ico-follower">${ring}</span>選舉倒數（沒有隊長時）</li>
-              <li><span class="ico ico-down">${hollow}</span>停止</li>
+              <li><span class="ico ico-leader">${crown}</span>${t("hud.legend.leader")}</li>
+              <li><span class="ico ico-candidate">${circle}</span>${t("hud.legend.candidate")}</li>
+              <li><span class="ico ico-follower">${ring}</span>${t("hud.legend.countdown")}</li>
+              <li><span class="ico ico-down">${hollow}</span>${t("hud.legend.down")}</li>
             </ul>
             <ul>
-              <li><span class="ico ico-ask">${envelope}</span>拉票 RequestVote</li>
-              <li><span class="ico ico-yes">${heart}</span>投你一票</li>
-              <li><span class="ico ico-no">${dot}</span>不投給你</li>
-              <li><span class="ico ico-beat">${pulse}</span>心跳 Heartbeat</li>
+              <li><span class="ico ico-ask">${envelope}</span>${t("hud.legend.requestVote")}</li>
+              <li><span class="ico ico-yes">${heart}</span>${t("hud.legend.voteYes")}</li>
+              <li><span class="ico ico-no">${dot}</span>${t("hud.legend.voteNo")}</li>
+              <li><span class="ico ico-beat">${pulse}</span>${t("hud.legend.heartbeat")}</li>
             </ul>
           </div>
-          <p class="tip">點一下成員讓它下線 · 拖曳旋轉視角</p>
+          <p class="tip">${t("hud.tip")}</p>
         </section>
       </div>
     `;
@@ -156,8 +163,8 @@ export class Hud {
     this.feed = q("feed");
     this.legend = q("legend");
     this.sourceText = q("source");
-    this.sourceLabel = sourceLabel;
-    this.sourceText.textContent = sourceLabel; // Until the first clock event
+    this.sourceLabel = t(sourceLabelKey);
+    this.sourceText.textContent = this.sourceLabel; // Until the first clock event
 
     root.querySelectorAll<HTMLButtonElement>("[data-n]").forEach((b) => {
       this.sizeButtons.push(b);
@@ -202,17 +209,18 @@ export class Hud {
   setClock(paused: boolean, timeScale: number, factor: number, autoSlow: boolean) {
     this.paused = paused;
     this.autoSlow = autoSlow;
-    this.pauseBtn.textContent = paused ? "繼續" : "暫停";
+    this.pauseBtn.textContent = paused ? t("hud.resume") : t("hud.pause");
     this.pauseBtn.setAttribute("aria-pressed", String(paused));
     this.autoSlowBtn.setAttribute("aria-pressed", String(autoSlow));
     this.scaleButtons.forEach((b) => b.classList.toggle("active", Number(b.dataset.scale) === timeScale));
-    const election = factor !== timeScale ? `（選舉中 ${formatFactor(factor)}x）` : "";
-    this.sourceText.textContent = `${this.sourceLabel}${paused ? " · 已暫停" : ""} · 慢動作 ${formatFactor(timeScale)}x${election}`;
+    const election = factor !== timeScale ? t("hud.status.election", { x: formatFactor(factor) }) : "";
+    const pausedText = paused ? ` · ${t("hud.status.paused")}` : "";
+    this.sourceText.textContent = `${this.sourceLabel}${pausedText} · ${t("hud.status.speed", { x: formatFactor(timeScale) })}${election}`;
   }
 
   setConnected(connected: boolean) {
     this.conn.classList.toggle("offline", !connected);
-    this.conn.title = connected ? "已連線" : "連線中斷";
+    this.conn.title = connected ? t("hud.conn.online") : t("hud.conn.offline");
   }
 
   update(state: ClusterState) {
@@ -226,19 +234,22 @@ export class Hud {
 
     this.term.textContent = String(state.term);
     if (leader) {
-      this.leader.innerHTML = `<span class="crown">${crown}</span>成員 ${leader.id}`;
+      this.leader.innerHTML = `<span class="crown">${crown}</span>${t("member.name", { id: leader.id })}`;
     } else {
-      this.leader.textContent = state.aliveCount ? "選舉中…" : "—";
+      this.leader.textContent = state.aliveCount ? t("hud.leader.electing") : "—";
     }
     this.leader.classList.toggle("pending", !leader);
     this.alive.textContent = `${state.aliveCount} / ${state.size}`;
-    this.majority.textContent = `${state.majority} 票`;
+    this.majority.textContent = t("hud.votes", { n: state.majority });
     this.alive.classList.toggle("warn", state.aliveCount < state.majority);
     this.killLeaderBtn.disabled = !leader;
     this.sizeButtons.forEach((b) => b.classList.toggle("active", Number(b.dataset.n) === state.size));
 
     this.roster.innerHTML = kinds
-      .map((kind, id) => `<li class="${kind}" title="成員 ${id} · ${ROLE_TEXT[kind]}"><b>${id}</b><span>${ROLE_TEXT[kind]}</span></li>`)
+      .map((kind, id) => {
+        const role = t(ROLE_TEXT[kind]);
+        return `<li class="${kind}" title="${t("member.name", { id })} · ${role}"><b>${id}</b><span>${role}</span></li>`;
+      })
       .join("");
   }
 

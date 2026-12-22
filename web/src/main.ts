@@ -11,6 +11,7 @@ import { SimClock } from "./sim/clock";
 import type { Role, SimEvent } from "./sim/events";
 import { ServerSource, WasmSource, type SimSource } from "./sim/source";
 import { ClusterState } from "./sim/state";
+import { t } from "./i18n/index";
 import { createFpsMeter } from "./ui/fps";
 import { Hud } from "./ui/hud";
 
@@ -82,7 +83,7 @@ let castReady = false;
 /** Shader warm-ups in flight. Frames are not drawn meanwhile, so no draw waits for a program link. */
 let warming = 0;
 
-const hud = new Hud(document.getElementById("hud")!, source.label, {
+const hud = new Hud(document.getElementById("hud")!, source.labelKey, {
   restart: (n) => source.restart(n),
   killLeader: () => {
     const leader = state.leader;
@@ -150,7 +151,7 @@ function onEvent(e: SimEvent) {
   }
   if (state.apply(e, simClock.now)) {
     if (castReady) rebuild(state.size);
-    hud.log(`新的一局：${e.members} 位成員`, "good");
+    hud.log(t("log.newRound", { n: e.members }), "good");
     return;
   }
   if (!state.members[e.member]) return;
@@ -168,26 +169,26 @@ function onEvent(e: SimEvent) {
       break;
     }
     case "election_started":
-      hud.log(`成員 ${e.member} 發起選舉 · Term ${e.term}`);
+      hud.log(t("log.electionStarted", { member: e.member, term: e.term }));
       break;
     case "vote_granted":
-      hud.log(`成員 ${e.member} 投給成員 ${e.peer}`, "vote");
+      hud.log(t("log.voteGranted", { member: e.member, peer: e.peer }), "vote");
       break;
     case "became_leader":
-      hud.log(`成員 ${e.member} 以 ${e.votes} 票當選隊長`, "good");
+      hud.log(t("log.becameLeader", { member: e.member, votes: e.votes }), "good");
       if (bean) sparkles.burst(bean.root.getWorldPosition(from));
       break;
     case "lost_quorum":
-      hud.log(`成員 ${e.member} 聯絡不到過半成員，退位`, "bad");
+      hud.log(t("log.lostQuorum", { member: e.member }), "bad");
       break;
     case "halted":
-      hud.log(`成員 ${e.member} 選舉失敗太多次，停止運作`, "bad");
+      hud.log(t("log.halted", { member: e.member }), "bad");
       break;
     case "stopped":
-      if (!state.members[e.member]?.halted) hud.log(`成員 ${e.member} 下線`, "bad");
+      if (!state.members[e.member]?.halted) hud.log(t("log.stopped", { member: e.member }), "bad");
       break;
     case "quorum_ended":
-      hud.log("所有成員都停了，稍後自動重新開局", "bad");
+      hud.log(t("log.quorumEnded"), "bad");
       break;
   }
 }
@@ -261,7 +262,7 @@ source
   .catch((err) => {
     console.error(err);
     hud.setConnected(false);
-    hud.log(`連線失敗：${err instanceof Error ? err.message : err}`, "bad");
+    hud.log(t("log.connectFailed", { error: String(err instanceof Error ? err.message : err) }), "bad");
   });
 await loadCatModel();
 castReady = true;

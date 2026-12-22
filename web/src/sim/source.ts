@@ -1,8 +1,11 @@
 import type { SimEvent } from "./events";
 
+/** The text key of a source's name; the HUD resolves it, since sim/ imports no other folder. */
+export type SourceLabelKey = "source.local" | "source.wasm";
+
 /** Where events come from and where commands go: a Go server, or Go compiled to WebAssembly. */
 export interface SimSource {
-  readonly label: string;
+  readonly labelKey: SourceLabelKey;
   connect(onEvent: (e: SimEvent) => void, onStatus: (connected: boolean) => void): Promise<void>;
   kill(id: number): void;
   restart(members?: number): void;
@@ -21,7 +24,7 @@ export interface SourceOptions {
 
 /** Streams events from `quorum serve` over Server-Sent Events. EventSource reconnects on its own. */
 export class ServerSource implements SimSource {
-  readonly label = "本機 Go server";
+  readonly labelKey = "source.local";
 
   async connect(onEvent: (e: SimEvent) => void, onStatus: (connected: boolean) => void) {
     const es = new EventSource("/api/events");
@@ -91,7 +94,7 @@ declare global {
 
 /** Runs the Go simulation in this tab (cmd/wasm), so the site can be hosted statically. */
 export class WasmSource implements SimSource {
-  readonly label = "瀏覽器 WebAssembly";
+  readonly labelKey = "source.wasm";
   private api?: QuorumSimApi;
 
   constructor(private readonly opts: SourceOptions) {}

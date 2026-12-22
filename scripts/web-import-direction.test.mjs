@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url';
 // "." is the entry files directly in web/src (main.ts, concepts.ts).
 const ALLOWED = {
   sim: [],
-  scene: ['sim', 'assets'],
+  i18n: [],
+  scene: ['sim', 'assets', 'i18n'],
   scenery: ['scene', 'sim'],
-  ui: ['sim'],
-  '.': ['sim', 'scene', 'scenery', 'ui'],
+  ui: ['sim', 'i18n'],
+  '.': ['sim', 'scene', 'scenery', 'ui', 'i18n'],
 };
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'web', 'src');

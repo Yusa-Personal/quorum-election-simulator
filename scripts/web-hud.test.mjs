@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 
 // Imported straight from the TypeScript source through Node's type stripping,
 // as web-state.test.mjs does. hud.ts touches the DOM only inside the Hud class,
-// so importing it needs no DOM.
-import { formatFactor } from '../web/src/ui/hud.ts';
+// so importing it needs no DOM. hud.ts imports i18n without an extension, which
+// ts-resolve.mjs resolves; it must run first, so hud.ts is imported dynamically.
+import './ts-resolve.mjs';
+
+const { formatFactor } = await import('../web/src/ui/hud.ts');
 
 test('formatFactor keeps at most two decimals and no trailing zeros', () => {
   assert.equal(formatFactor(3.3000000000000003), '3.3');
