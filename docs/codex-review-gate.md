@@ -41,6 +41,9 @@ adapter and fixtures. No findings and no summary are different states.
    a bot summary update automatically refreshes the gate. If pull_request_target
    events are blocked by repository Actions policy, enable this trusted workflow's
    event or use manual dispatch to diagnose; missing status must remain blocking.
+5. Enable a merge queue for main only after the merge-group support of this
+   gate is on main. Until then the script on main throws on `merge_group` and
+   posts no status, so every group fails only at the queue's timeout.
 
 Before activation the code alone does not enforce merges. This document does
 not assert that the repository ruleset has already been changed.
@@ -52,6 +55,39 @@ create/edit/delete events reevaluate it, including the sticky summary updates.
 Each run fetches all pages of comments and reviews, reads the current PR, and
 writes to its head SHA rather than the default branch SHA of the event.
 Evaluations for a PR are serialized and recheck the head before publishing.
+
+A merge queue tests a temporary group commit and needs the status there too, so
+`merge_group` events post **Codex Review Gate** on the group's `head_sha`:
+
+- The group's PRs are the queue entries (GraphQL `mergeQueue`) up to and
+  including the one whose group commit is that SHA. The entries before it must
+  be listed in order at positions 1, 2, 3 … with no gap. If the group's entry
+  is absent or the listing is incomplete, out of order or malformed, the status
+  is failure ("Could not determine the pull requests of this merge group").
+  Commit titles are never used to guess the group.
+- Each PR is evaluated afresh from the same APIs, as the PR path does; a status
+  posted earlier is not trusted. Both reads give the PR's current head, which
+  is the head it was queued with only because GitHub refuses pushes to a
+  queued branch.
+- A PR in the group that has already merged into main passed its own group
+  and counts as verified, also when it merges during the run. A PR closed
+  without merging, or whose head changed, fails the group.
+- The status is success only when every PR passes; otherwise it is failure
+  naming the first PR that did not pass. A merge group for a branch other than
+  main is ignored.
+- Each group run is keyed by its own commit, so groups never wait behind or
+  replace each other.
+- If posting a status fails or the job times out, the group's status can be
+  left missing, pending or `error` (the error handler may still post), never
+  success; the queue then drops the PR, at its own timeout when nothing final
+  was posted.
+
+On `merge_group`, GitHub runs the workflow file from the group commit, not from
+main. The script is checked out from main only while the queued PRs leave this
+workflow file unchanged: a queued PR that edits it runs its edited version, with
+`statuses: write`, for its own group and every group behind it. The defence is
+procedural, not technical: changes under `.github/` are merged by the owner,
+and the night runner never authors them.
 
 The privileged workflow always checks out main, never PR code, installs no
 project dependencies and uses only read permissions plus `statuses: write`.
@@ -106,7 +142,10 @@ must not resolve Codex's conversations to get past the gate.
 Run `node --test scripts/*.test.mjs`, which includes
 `scripts/codex-review-gate.test.mjs` (also in the `check` job).
 Fixtures cover P0/P1 blocking, P2/P3 advisory, spoofed/malformed/stale summaries,
-old remapped findings, API errors and a head change while checking. Hosted event
+old remapped findings, API errors and a head change while checking, and for
+merge groups all-pass, a failing or pending PR, merged and closed members,
+undeterminable or incomplete queue listings, a changed head, a non-main base
+and description truncation. Hosted event
 and ruleset behavior must additionally be verified after merging and activation;
 a test fixture is not evidence that branch protection is enabled.
 
@@ -118,8 +157,10 @@ enabled merges once CI passes and Codex has reviewed its head commit with no
 blocking finding.
 
 Do not enable auto-merge on a pull request that changes the gate itself. Its
-`Codex Review Gate` status is produced by the copy on `main`, so a passing
-status says nothing about the change:
+`Codex Review Gate` status on its head is produced by the copy on `main`, so a
+passing status says nothing about the change. On a merge group commit this is
+not true: there the workflow file comes from the group (see above). To try a
+change before merge:
 
 - A change to `.github/workflows/codex-review-gate.yml` can be tried before
   merge by a manual dispatch of the workflow from the pull request's branch.

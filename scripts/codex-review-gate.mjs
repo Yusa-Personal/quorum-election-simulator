@@ -44,7 +44,100 @@ export function evaluate({ sha, comments, findings }) {
   return result('success', current.length ? 'Latest commit reviewed; P2/P3 findings are advisory' : 'Latest commit reviewed; no blocking findings');
 }
 
+// Reads a PR's comments and reviews fresh and evaluates them against `sha`.
+async function assess({ github, repo, number, sha }) {
+  const [comments, findings, reviews] = await Promise.all([
+    github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }),
+    github.paginate(github.rest.pulls.listReviewComments, { ...repo, pull_number: number, per_page: 100 }),
+    github.paginate(github.rest.pulls.listReviews, { ...repo, pull_number: number, per_page: 100 }),
+  ]);
+  const bodies = reviews.filter(r => trusted(r) && r.commit_id === sha && r.state !== 'PENDING');
+  const bodyFindings = bodies.flatMap(r => {
+    const body = (r.body || '').trim();
+    if (!body) return [];
+    // Keep unknown labels too: dropping them would turn ambiguity into approval.
+    const candidates = body.split('\n').filter(line => /^(?:!\[P|\[P)/.test(titleOf(line)));
+    const entries = candidates.length ? candidates : body.includes('<!-- codex-review-receipt:v1 -->') ? [] : [body];
+    return entries.map(body => ({ ...r, body, original_commit_id: r.commit_id }));
+  });
+  let verdict = evaluate({ sha, comments, findings: [...findings, ...bodyFindings] });
+  if (bodies.some(r => r.state === 'CHANGES_REQUESTED')) {
+    verdict = result('failure', 'Codex requested changes on the latest commit');
+  }
+  return verdict;
+}
+
+const SHA = /^[0-9a-f]{40}$/;
+const QUEUE_QUERY = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    mergeQueue(branch: "main") { entries(first: 100) { nodes { position headCommit { oid } pullRequest { number headRefOid } } } }
+  }
+}`;
+
+// The group's PRs are the queue entries up to and including the one whose
+// group commit is `sha`. The entries before it must be listed in order with
+// positions 1, 2, 3 … and no gap, so none can be missing from the listing.
+// Returns null (undeterminable) otherwise, including when no entry has `sha`.
+export function membersFromQueue(nodes, sha) {
+  if (!Array.isArray(nodes)) return null;
+  const end = nodes.findIndex(e => e?.headCommit?.oid === sha);
+  if (end < 0) return null;
+  const listed = nodes.slice(0, end + 1);
+  if (!listed.every((e, i) => e?.position === i + 1)) return null;
+  const members = listed.map(e => ({ number: e.pullRequest?.number, head: e.pullRequest?.headRefOid }));
+  const valid = members.every(m => Number.isSafeInteger(m.number) && m.number > 0 && SHA.test(m.head ?? ''));
+  return valid && new Set(members.map(m => m.number)).size === members.length ? members : null;
+}
+
+const short = description => description.length <= 140 ? description : `${description.slice(0, 139)}…`;
+// A member merged into main has already passed its own group.
+const mergedIntoMain = pr => pr.merged === true && pr.base.ref === 'main';
+
+// The group's verdict: success only if every PR in it passes on its queued head.
+async function groupVerdict({ github, repo, sha }) {
+  const queue = await github.graphql(QUEUE_QUERY, { owner: repo.owner, name: repo.repo });
+  const members = membersFromQueue(queue?.repository?.mergeQueue?.entries?.nodes, sha);
+  if (!members) return result('failure', 'Could not determine the pull requests of this merge group');
+  for (const { number, head } of members) {
+    const getPR = async () => (await github.rest.pulls.get({ ...repo, pull_number: number })).data;
+    const pr = await getPR();
+    if (mergedIntoMain(pr)) continue;
+    if (pr.state !== 'open' || pr.base.ref !== 'main') return result('failure', `#${number} was closed without merging or does not target main`);
+    if (pr.head.sha !== head) return result('failure', `#${number} head changed after it was queued`);
+    const verdict = await assess({ github, repo, number, sha: head });
+    if (verdict.state !== 'success') return result('failure', `#${number} ${verdict.state}: ${verdict.description}`);
+    const latest = await getPR();
+    if (mergedIntoMain(latest)) continue;
+    if (latest.head.sha !== head || latest.state !== 'open') return result('failure', `#${number} changed during evaluation`);
+  }
+  return result('success', `Every pull request in the group passes: ${members.map(m => `#${m.number}`).join(' ')}`);
+}
+
+// merge_group: post one verdict on the group commit, never on a PR head.
+async function runMergeGroup({ github, context, core }) {
+  const repo = context.repo;
+  const group = context.payload.merge_group;
+  const sha = group?.head_sha;
+  if (!SHA.test(sha ?? '')) throw new Error('A merge group head SHA is required');
+  if (group.base_ref !== 'refs/heads/main') return;
+  const publish = async verdict => github.rest.repos.createCommitStatus({
+    ...repo, sha, context: CONTEXT, ...verdict, description: short(verdict.description),
+    target_url: `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`,
+  });
+  await publish(result('pending', 'Checking every pull request in the merge group'));
+  try {
+    const verdict = await groupVerdict({ github, repo, sha });
+    await publish(verdict);
+    await core.summary.addHeading(CONTEXT).addRaw(`Merge group ${sha}\n\n${verdict.state}: ${verdict.description}\n`).write();
+    core.info(`${verdict.state}: ${verdict.description}`);
+  } catch (error) {
+    await publish(result('error', 'Could not verify the merge group; rerun the gate'));
+    throw error;
+  }
+}
+
 export async function run({ github, context, core }) {
+  if (context.eventName === 'merge_group') return runMergeGroup({ github, context, core });
   const repo = context.repo;
   const number = Number(context.payload.pull_request?.number || context.payload.issue?.number || context.payload.inputs?.pr_number);
   if (!Number.isSafeInteger(number) || number <= 0) throw new Error('A valid PR number is required');
@@ -59,24 +152,7 @@ export async function run({ github, context, core }) {
   // Revoke a previous success before reading APIs; API failures never preserve a green result.
   await publish(result('pending', 'Checking the latest Codex review'));
   try {
-    const [comments, findings, reviews] = await Promise.all([
-      github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }),
-      github.paginate(github.rest.pulls.listReviewComments, { ...repo, pull_number: number, per_page: 100 }),
-      github.paginate(github.rest.pulls.listReviews, { ...repo, pull_number: number, per_page: 100 }),
-    ]);
-    const bodies = reviews.filter(r => trusted(r) && r.commit_id === sha && r.state !== 'PENDING');
-    const bodyFindings = bodies.flatMap(r => {
-      const body = (r.body || '').trim();
-      if (!body) return [];
-      // Keep unknown labels too: dropping them would turn ambiguity into approval.
-      const candidates = body.split('\n').filter(line => /^(?:!\[P|\[P)/.test(titleOf(line)));
-      const entries = candidates.length ? candidates : body.includes('<!-- codex-review-receipt:v1 -->') ? [] : [body];
-      return entries.map(body => ({ ...r, body, original_commit_id: r.commit_id }));
-    });
-    let verdict = evaluate({ sha, comments, findings: [...findings, ...bodyFindings] });
-    if (bodies.some(r => r.state === 'CHANGES_REQUESTED')) {
-      verdict = result('failure', 'Codex requested changes on the latest commit');
-    }
+    const verdict = await assess({ github, repo, number, sha });
     const latest = await getPR();
     if (latest.head.sha !== sha || latest.state !== 'open') {
       core.info('PR changed during evaluation; leave the old SHA pending. New events evaluate the new head.');

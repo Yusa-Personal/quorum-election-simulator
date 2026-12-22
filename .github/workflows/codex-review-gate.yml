@@ -7,6 +7,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   issue_comment:
     types: [created, edited, deleted]
+  # A merge queue requires the status on its temporary group commit too.
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -21,8 +24,10 @@ permissions:
   statuses: write
 
 # Serialize evaluations for a PR; always read fresh APIs, not stale event bodies.
+# A merge group has no PR number; its own group commit keeps it apart from
+# other groups, which must not wait behind or replace each other.
 concurrency:
-  group: codex-review-gate-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
+  group: codex-review-gate-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number || github.event.merge_group.head_sha }}
   cancel-in-progress: false
 
 jobs:
@@ -31,6 +36,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'pull_request_target' ||
+      github.event_name == 'merge_group' ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        github.event.comment.user.id == 199175422)
     runs-on: ubuntu-latest
