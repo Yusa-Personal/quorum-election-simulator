@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "kit": "aab3ad656eda9cbafc5cf3e304241aa00c1c2c13",
+  "kit": "ac1097a551df8177fd4ed7731b2060eed7e94310",
   "checks": ["check"],
   "codex_clean": "no_blocking",
   "hold_paths": [
@@ -25,6 +25,7 @@
       "kind": "queue",
       "base": "main",
       "auto_merge": true,
+      "merge": "queue",
       "tier": {
         "default": "hold",
         "auto": ["cmd/**", "internal/**", "web/**", "scripts/**", "docs/**", "readme.md"]
