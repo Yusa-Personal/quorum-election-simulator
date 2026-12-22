@@ -1,20 +1,19 @@
 package raft
 
-type Message struct {
-	From    int
-	To      int
-	Type    MessageType
-	Payload interface{}
-}
+import "github.com/Anthya1104/quorum-election-cli/internal/protocol"
 
-type MessageType int
+// Message is the transport's envelope; Raft's payloads are the structs below.
+type Message = protocol.Message
 
+// MessageType is the transport's message kind; Raft's values are the Msg constants.
+type MessageType = protocol.MessageType
+
+// Message types
 const (
-	// Message Types
-	MsgRequestVote MessageType = iota + 10 // Avoid conflict with existing types if any
-	MsgRequestVoteReply
-	MsgAppendEntries
-	MsgAppendEntriesReply
+	MsgRequestVote        MessageType = "RequestVote"
+	MsgRequestVoteReply   MessageType = "RequestVoteReply"
+	MsgAppendEntries      MessageType = "AppendEntries"
+	MsgAppendEntriesReply MessageType = "AppendEntriesReply"
 )
 
 type RequestVoteArgs struct {

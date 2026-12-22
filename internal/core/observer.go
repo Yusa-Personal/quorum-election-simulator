@@ -1,6 +1,9 @@
 package core
 
-import "github.com/Anthya1104/quorum-election-cli/internal/core/raft"
+import (
+	"github.com/Anthya1104/quorum-election-cli/internal/core/raft"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol"
+)
 
 // EventType names something observable that happened in the cluster.
 type EventType string
@@ -88,7 +91,7 @@ func statusEvent(s raft.Status, alive bool) Event {
 	}
 }
 
-func messageEvent(msg raft.Message) Event {
+func messageEvent(msg protocol.Message) Event {
 	e := Event{Type: EventMessage, Member: msg.From, Peer: msg.To}
 	switch p := msg.Payload.(type) {
 	case raft.RequestVoteArgs:

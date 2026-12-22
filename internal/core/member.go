@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Anthya1104/quorum-election-cli/internal/core/raft"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol"
 	"github.com/sirupsen/logrus"
 )
 
@@ -24,7 +25,7 @@ func electionTimeout() time.Duration {
 // and executes the outputs the node returns.
 type Member struct {
 	ID    int
-	Inbox chan raft.Message
+	Inbox chan protocol.Message
 
 	mu   sync.Mutex // Guards node; held while an event is handled
 	node *raft.Node
@@ -47,11 +48,11 @@ type Member struct {
 	quorumCheckTicker ITicker
 }
 
-func NewMember(ctx context.Context, id int, timer Timer, networker Networker, notifier QuorumEventNotifier, initialPeers []int, inbox chan raft.Message, wg *sync.WaitGroup) *Member {
+func NewMember(ctx context.Context, id int, timer Timer, networker Networker, notifier QuorumEventNotifier, initialPeers []int, inbox chan protocol.Message, wg *sync.WaitGroup) *Member {
 	return newMember(ctx, id, timer, networker, notifier, nil, initialPeers, inbox, wg)
 }
 
-func newMember(ctx context.Context, id int, timer Timer, networker Networker, notifier QuorumEventNotifier, observer Observer, initialPeers []int, inbox chan raft.Message, wg *sync.WaitGroup) *Member {
+func newMember(ctx context.Context, id int, timer Timer, networker Networker, notifier QuorumEventNotifier, observer Observer, initialPeers []int, inbox chan protocol.Message, wg *sync.WaitGroup) *Member {
 	memberCtx, cancel := context.WithCancel(ctx)
 	if observer == nil {
 		observer = noOpObserver{}
