@@ -31,7 +31,7 @@
         "auto": ["cmd/**", "internal/**", "web/**", "scripts/**", "docs/**", "readme.md"]
       },
       "max_fix_rounds": 3,
-      "max_open": 3,
+      "max_open": 5,
       "marker": "Auto-Merged-By: quorum-night-runner"
     }
   }

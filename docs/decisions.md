@@ -3,6 +3,21 @@
 Dated decisions for this repository, newest first. To change a decision,
 add an entry naming the one it replaces. Keep earlier entries intact.
 
+## 2026-12-22 - The runner may hold five open pull requests
+
+Owner decision. This replaces one sentence of the 2026-12-22 decision "The
+merge queue is the only way into main": "`max_open` and `max_fix_rounds` stay
+3 and 3." The `runner` lane's `max_open` in `.agent-line/manifest.json` is
+now 5. `max_fix_rounds` stays 3.
+
+- **Why.** A pull request that is in the merge queue or waits for the owner
+  is still open and counts toward `max_open`. At 3, two such pull requests
+  left a run one claim, although a run may take 3 items. At 5, a run can
+  take its 3 items with two pull requests carried over. No run has reached
+  the cap yet: the reason is the arithmetic of the two limits.
+- **Consequence the owner accepts.** Up to five runner pull requests can be
+  open at once, and so can wait for the owner at once. It was three.
+
 ## 2026-12-22 - The owner may delegate an item's merge
 
 This clarifies the 2026-11-15 decision "Unverified checks do not block a
