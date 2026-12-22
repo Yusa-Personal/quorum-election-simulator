@@ -3,6 +3,57 @@
 Dated decisions for this repository, newest first. To change a decision,
 add an entry naming the one it replaces. Keep earlier entries intact.
 
+## 2026-12-23 - Scheduled audit of main
+
+Owner decision, made in an interactive session. The workflow
+`.github/workflows/pipeline-audit.yml` checks once a day, and when started by
+hand, how commits reached `main`. It only reads: it opens no issue, writes no
+comment, label or status, and pushes nothing. The night runner stays the only
+unattended run that writes to this repository (2026-11-15 "Night runner").
+
+- **What it runs.** With the kit at the `kit` pin of the manifest on `main`:
+  `audit` of `main` from the fixed commit `0b36f75` (2025-10-23, the last
+  commit that reached `main` without a pull request); `backtest` of the pull
+  requests merged into `main` in the last three days; and GitHub's activity
+  list of `main` for the same days. The start of `audit` stays fixed, because
+  a start that moves forward hides a rewrite of what lies before it.
+- **What fails a run.** An `audit` finding or a failed query. A merge that
+  carries the runner's marker and that the gate, replayed, would not have
+  made, or whose evidence could not be read. An update of `main` that is not
+  a pull request merge: a push, a forced push, or a deletion or creation of
+  the branch.
+- **What does not.** A merge without the marker that the replay does not
+  clear is listed and does not fail the run. A pull request the owner merged
+  is one of these, and so would be a merge that a session made outside the
+  kit under the owner's account: the list cannot tell the two apart, so it
+  is there for the owner to read.
+- **A manifest the pinned kit cannot read.** The kit at today's pin answers
+  `blocked:manifest` for a merge whose manifest still had a key the kit has
+  dropped since. Such a merge with the runner's marker is replayed once more
+  with the manifest on `main` today, and fails the run only when that replay
+  is not `merge` either. On 2026-12-23 this cleared #65, #85 and #86, whose
+  manifest had `max_changed_lines`.
+- **Why.** No procedure ran `audit` or `backtest`, and no result of either
+  was kept. The 2026-12-22 decision makes the merge queue the only way into
+  `main`; this check reports a commit that arrives another way all the same,
+  and a runner merge that does not match the gate.
+- **Why it only reads.** An issue or a comment written by the workflow would
+  make it a second unattended run that writes. A failed run reaches the
+  owner through GitHub's notification for failed workflow runs, which goes to
+  the account that last changed the `cron` line when that account's
+  notification settings ask for it.
+- **Consequences the owner accepts.** The check prevents nothing and stops no
+  run. Nobody is told when the schedule stops running: GitHub disables a
+  schedule in a public repository after 60 days without repository activity.
+  The record of a run is its summary and log, which GitHub keeps for 90 days.
+- **Not observed yet.** The workflow has not run on GitHub: a schedule and a
+  manual start both need the file on `main`. Its steps were run outside
+  Actions on 2026-12-23 against this repository, with the owner's token, and
+  passed; with the start of `audit` moved to the first commit, and with the
+  second replay made to fail, they failed as intended. That the Actions token
+  may read the activity list is taken from GitHub's documentation (repository
+  permission Contents, read) and has not been tried.
+
 ## 2026-12-22 - The runner may hold five open pull requests
 
 Owner decision. This replaces one sentence of the 2026-12-22 decision "The

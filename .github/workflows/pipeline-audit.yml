@@ -1,0 +1,156 @@
+# Actions are pinned to commit SHAs; .github/dependabot.yml keeps them current.
+#
+# Checks how commits reached main (decision 2026-12-23 "Scheduled audit of
+# main" in docs/decisions.md). It only reads: it opens no issue and writes no
+# comment, label, status or commit. A finding fails the run, and the run
+# summary names it.
+name: Pipeline audit
+
+on:
+  schedule:
+    # Daily at 22:40 UTC (06:40 in Asia/Taipei). GitHub runs a schedule only
+    # from the workflow file on the default branch, and may start it late.
+    - cron: '40 22 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  checks: read
+
+env:
+  # Branches whose history and updates are checked, separated by spaces.
+  AUDIT_BASES: main
+  # The last commit that reached main without a pull request (2025-10-23).
+  # Keep it fixed: a start that moves forward hides a rewrite of what lies
+  # before it (the kit's docs/audit.md).
+  AUDIT_FROM: 0b36f75488a59bfd0da9f32aa146529b8bb284ee
+  # The branch the night runner merges into.
+  BACKTEST_BASE: main
+  # Days of merges and branch updates each run looks back over. More than the
+  # interval of the schedule, so that one missed run loses nothing; at most 28.
+  WINDOW_DAYS: 3
+
+jobs:
+  audit:
+    name: Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # The whole history: backtest replays merged pull requests from Git.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # The same kit commit the night runner uses: the pin in the manifest on main.
+      - name: Check out the kit at the manifest pin
+        id: kit
+        run: |
+          git show origin/main:.agent-line/manifest.json > "$RUNNER_TEMP/manifest.json"
+          pin="$(jq -er '.kit' "$RUNNER_TEMP/manifest.json")"
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          git init --quiet "$RUNNER_TEMP/kit"
+          git -C "$RUNNER_TEMP/kit" fetch --quiet --depth 1 https://github.com/yusaanthya/agent-pipeline-kit.git "$pin"
+          git -C "$RUNNER_TEMP/kit" checkout --quiet --detach FETCH_HEAD
+          [ "$(git -C "$RUNNER_TEMP/kit" rev-parse HEAD)" = "$pin" ]
+          mkdir -p "$RUNNER_TEMP/out"
+          echo "Kit \`$pin\`, looking back $WINDOW_DAYS day(s)." >> "$GITHUB_STEP_SUMMARY"
+
+      # Each check below runs even when an earlier one failed, so one run
+      # reports everything it found.
+      - name: Commits that GitHub's merge of a pull request did not make (audit)
+        if: ${{ !cancelled() && steps.kit.outcome == 'success' }}
+        run: |
+          failed=0
+          for base in $AUDIT_BASES; do
+            out="$RUNNER_TEMP/out/audit-${base//\//_}.json"
+            status=0
+            node "$RUNNER_TEMP/kit/src/cli.js" audit --repo "$GITHUB_REPOSITORY" --base "$base" --from "$AUDIT_FROM" > "$out" || status=$?
+            cat "$out"
+            {
+              echo
+              echo "### \`audit\` of \`$base\`"
+              echo
+              jq -r '
+                if has("error") then "The query failed (`\(.error)`), so nothing was checked."
+                else "Checked \(.checked) commit(s) after `\(.from[0:10])`, up to `\(.tip[0:10])`: \(.findings | length) finding(s)."
+                end,
+                ((.findings // [])[] | "- `\(.commit)`: `\(.reason)`" + (if .pr then " (#\(.pr))" else "" end))
+              ' "$out"
+              if [ "$status" -ne 0 ]; then
+                echo
+                echo "A finding is a commit on the branch that did not come from GitHub's own merge of a pull request. The kit's \`docs/audit.md\` explains each reason."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$status" -ne 0 ]; then failed=1; fi
+          done
+          exit "$failed"
+
+      - name: Merges the gate would not have made (backtest)
+        if: ${{ !cancelled() && steps.kit.outcome == 'success' }}
+        run: |
+          since="$(date -u -d "$WINDOW_DAYS days ago" +%Y-%m-%dT%H:%M:%SZ)"
+          upto="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          out="$RUNNER_TEMP/out/backtest.jsonl"
+          node "$RUNNER_TEMP/kit/src/cli.js" backtest --repo "$GITHUB_REPOSITORY" --repo-dir "$GITHUB_WORKSPACE" --since "$since" --until "$upto" --base "$BACKTEST_BASE" > "$out"
+          cat "$out"
+          summary="$(tail -n 1 "$out" | jq -ec '.summary')"
+          # The kit at today's pin cannot read a manifest that still has a key
+          # the kit has dropped since, and answers `blocked:manifest` for every
+          # merge of that time. A merge with the runner marker that got this
+          # answer is replayed once more with the manifest on main today.
+          unread="$(jq -r 'select(.marker != null and .verdict == "blocked:manifest") | .pr' "$out")"
+          cleared=()
+          for pr in $unread; do
+            again="$RUNNER_TEMP/out/replay-$pr.json"
+            node "$RUNNER_TEMP/kit/src/cli.js" replay --repo "$GITHUB_REPOSITORY" --pr "$pr" --repo-dir "$GITHUB_WORKSPACE" --manifest "$RUNNER_TEMP/manifest.json" > "$again" || true
+            cat "$again"
+            if [ "$(jq -r '.verdict' "$again")" = "merge" ]; then cleared+=("$pr"); fi
+          done
+          cleared_json="$(printf '%s\n' "${cleared[@]}" | jq -cs '.')"
+          remaining="$(jq -c --argjson cleared "$cleared_json" '.anomalies - $cleared' <<< "$summary")"
+          {
+            echo
+            echo "### \`backtest\` of \`$BACKTEST_BASE\`"
+            echo
+            jq -r --arg since "$since" --argjson cleared "$cleared_json" --argjson remaining "$remaining" '
+              def numbers: if length == 0 then "none" else map("#\(.)") | join(", ") end;
+              "Replayed \(.total) pull request(s) merged since \($since).",
+              "- Merges with the runner marker that the gate, replayed, would not have made, or whose evidence could not be read: \($remaining | numbers).",
+              (if ($cleared | length) > 0 then "- Replayed with the manifest on main today, because the kit at this pin cannot read the manifest of their time, and in order: \($cleared | numbers)." else empty end),
+              "- Merges without the runner marker that the replay did not clear: \(.unmarkedNotMerge | numbers). A pull request the owner merged belongs here, so this line does not fail the run."
+            ' <<< "$summary"
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$(jq 'length' <<< "$remaining")" -eq 0 ]
+
+      - name: Branch updates that were not a pull request merge (activity)
+        if: ${{ !cancelled() && steps.kit.outcome == 'success' }}
+        run: |
+          since="$(date -u -d "$WINDOW_DAYS days ago" +%s)"
+          failed=0
+          for base in $AUDIT_BASES; do
+            out="$RUNNER_TEMP/out/activity-${base//\//_}.json"
+            gh api --paginate "repos/$GITHUB_REPOSITORY/activity?ref=refs/heads/$base&time_period=month&per_page=100" | jq -s 'add // []' > "$out"
+            recent="$(jq -c --argjson since "$since" '[.[] | select((.timestamp | fromdateiso8601) >= $since)]' "$out")"
+            other="$(jq -c '[.[] | select(.activity_type != "pr_merge" and .activity_type != "merge_queue_merge")]' <<< "$recent")"
+            echo "$recent"
+            {
+              echo
+              echo "### Updates of \`$base\`"
+              echo
+              echo "$(jq 'length' <<< "$recent") update(s) in the window, $(jq 'length' <<< "$other") of them not a pull request merge."
+              jq -r '.[] | "- `\(.activity_type)` at \(.timestamp) by \(.actor.login // "unknown"): `\(.before[0:10])` to `\(.after[0:10])`"' <<< "$other"
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$(jq 'length' <<< "$other")" -ne 0 ]; then failed=1; fi
+          done
+          exit "$failed"
