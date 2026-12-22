@@ -1,7 +1,20 @@
 # Decisions
 
-Dated decisions for this repository, newest first. A decision is changed by
-adding a new entry that names the one it replaces, not by editing history.
+Dated decisions for this repository, newest first. To change a decision,
+add an entry naming the one it replaces. Keep earlier entries intact.
+
+## 2026-12-22 - The owner may delegate an item's merge
+
+This clarifies the 2026-11-15 decision "Unverified checks do not block a
+runner merge" and the 2026-12-19 decision "Queue pull requests follow the
+usual merge rules". An item marked `merge: owner` keeps the night runner
+from merging the resulting pull request or adding it to a merge queue.
+The owner may ask an interactive agent to merge that pull request under the
+[agent rules](../AGENTS.md#agent-pipeline). In this repository,
+naming the pull request in an explicit `pr-review-loop` invocation counts as
+a merge request unless the owner limits the task to review. A request to
+list or prioritize pull requests grants no merge authority. The rules for
+changing queue files themselves stay the same.
 
 ## 2026-12-22 - The merge queue is the only way into main
 
@@ -437,8 +450,9 @@ You are the night runner for Yusa-Personal/quorum-election-simulator.
 
 ### Example queue item
 
-Use `merge: owner` for an item whose result needs a human look, such as a
-visible change to the page.
+Use `merge: owner` to hold the implementation pull request for the owner's
+decision, for example when a change is visible on the page. See the
+[interactive merge rules](../AGENTS.md#agent-pipeline).
 
 ```markdown
 ---
