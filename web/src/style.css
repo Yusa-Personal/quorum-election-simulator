@@ -199,6 +199,25 @@ h1 span {
   color: var(--ink-soft);
 }
 
+/* The 中 / EN button sits in the top right corner, out of the flow, so the card keeps its layout */
+.masthead {
+  padding-right: 44px;
+}
+
+.lang-toggle {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  min-width: 34px;
+}
+
+/* English labels are wider than the Chinese ones: widen the card on wide screens so each control row stays inside it */
+@media (min-width: 641px) {
+  html[lang="en"] .title-card {
+    width: 448px;
+  }
+}
+
 /* Gold rule with a small diamond in the middle */
 .rule {
   display: flex;
@@ -705,6 +724,11 @@ h2 {
 
   h1 {
     font-size: 19px;
+  }
+
+  .lang-toggle {
+    top: 10px;
+    right: 12px;
   }
 
   h1 span {

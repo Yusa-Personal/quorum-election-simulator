@@ -1,4 +1,4 @@
-import { t, type MessageKey } from "../i18n/index";
+import { onLangChange, t, type MessageKey } from "../i18n/index";
 import type { ClusterState, MemberState } from "../sim/state";
 
 export interface HudActions {
@@ -9,6 +9,8 @@ export interface HudActions {
   setTimeScale(scale: number): void;
   setAutoSlow(enabled: boolean): void;
   splitVote(): void;
+  /** The 中 / EN button: switch to the other language. */
+  toggleLang(): void;
 }
 
 type Tone = "info" | "vote" | "good" | "bad";
@@ -52,6 +54,19 @@ export function formatFactor(factor: number): string {
   return String(Math.round(factor * 100) / 100);
 }
 
+/** The legend entries in the order they appear, each the text after its icon. */
+const LEGEND_KEYS: MessageKey[] = [
+  "hud.legend.leader",
+  "hud.legend.candidate",
+  "hud.legend.countdown",
+  "hud.legend.down",
+  "hud.legend.requestVote",
+  "hud.legend.voteYes",
+  "hud.legend.voteNo",
+  "hud.legend.heartbeat",
+];
+const STAT_KEYS: MessageKey[] = ["hud.stat.term", "hud.stat.leader", "hud.stat.alive", "hud.stat.majority"];
+
 function memberKind(m: MemberState): string {
   return m.alive ? m.role.toLowerCase() : "down";
 }
@@ -76,8 +91,14 @@ export class Hud {
   private readonly feedToggle: HTMLButtonElement;
   private readonly legendToggle: HTMLButtonElement;
   private readonly sourceText: HTMLElement;
-  private readonly sourceLabel: string;
+  private readonly sourceLabelKey: MessageKey;
+  /** Each static text of the HUD: the element, the attribute (null for its text) and the text. */
+  private readonly texts: [Node, string | null, () => string][] = [];
   private lastKey = "";
+  /** The last clock event, the connection state and the cluster state, to show again in another language. */
+  private clock: [paused: boolean, timeScale: number, factor: number, autoSlow: boolean] | null = null;
+  private connected: boolean | null = null;
+  private lastState: ClusterState | null = null;
   /** The paused state of the last clock event; the pause button acts on it. */
   private paused = false;
   /** The automatic slow motion switch of the last clock event; its button acts on it. */
@@ -90,7 +111,7 @@ export class Hud {
         <header class="masthead">
           <h1>Quorum<span>Kitties</span></h1>
           <p class="subtitle">${t("hud.subtitle")}</p>
-        </header>
+        </header><button type="button" class="chip-btn lang-toggle" data-action="lang" aria-label="${t("hud.lang.label")}" title="${t("hud.lang.label")}">${t("hud.lang")}</button>
         <div class="rule" aria-hidden="true"><i></i></div>
         <dl class="stats">
           <div><dt>${t("hud.stat.term")}</dt><dd data-k="term">0</dd></div>
@@ -163,8 +184,8 @@ export class Hud {
     this.feed = q("feed");
     this.legend = q("legend");
     this.sourceText = q("source");
-    this.sourceLabel = t(sourceLabelKey);
-    this.sourceText.textContent = this.sourceLabel; // Until the first clock event
+    this.sourceLabelKey = sourceLabelKey;
+    this.sourceText.textContent = t(sourceLabelKey); // Until the first clock event
 
     root.querySelectorAll<HTMLButtonElement>("[data-n]").forEach((b) => {
       this.sizeButtons.push(b);
@@ -193,6 +214,61 @@ export class Hud {
     this.setFeedOpen(!window.matchMedia(PHONE).matches);
     this.feedToggle.addEventListener("click", () => this.setFeedOpen(this.feedCard.classList.contains("collapsed")));
     this.legendToggle.addEventListener("click", () => this.setLegendOpen(!this.legend.classList.contains("open")));
+
+    root.querySelector('[data-action="lang"]')!.addEventListener("click", () => actions.toggleLang());
+    this.bindTexts(root);
+    onLangChange(() => this.applyLang());
+  }
+
+  /** Records where each static text of the template above goes, for applyLang. */
+  private bindTexts(root: HTMLElement) {
+    const one = (selector: string) => root.querySelector(selector)!;
+    const all = (selector: string) => [...root.querySelectorAll(selector)];
+    const text = (el: Node, key: MessageKey) => this.texts.push([el, null, () => t(key)]);
+    const attr = (el: Node, name: string, key: MessageKey, params?: Record<string, number>) =>
+      this.texts.push([el, name, () => t(key, params)]);
+
+    const lang = one('[data-action="lang"]');
+    text(lang, "hud.lang");
+    attr(lang, "aria-label", "hud.lang.label");
+    attr(lang, "title", "hud.lang.label");
+    text(one(".subtitle"), "hud.subtitle");
+    all(".stats dt").forEach((dt, i) => text(dt, STAT_KEYS[i]));
+    attr(this.roster, "aria-label", "hud.roster.label");
+    const [membersLabel, speedLabel] = all(".ctl-label");
+    const [membersGroup, speedGroup] = all(".segmented");
+    text(membersLabel, "hud.members.label");
+    attr(membersGroup, "aria-label", "hud.members.group");
+    for (const b of this.sizeButtons) attr(b, "aria-label", "hud.members.choice", { n: Number(b.dataset.n) });
+    text(one('[data-action="restart"]'), "hud.restart");
+    text(this.killLeaderBtn, "hud.killLeader");
+    text(speedLabel, "hud.speed.label");
+    attr(speedGroup, "aria-label", "hud.speed.group");
+    text(this.autoSlowBtn, "hud.autoSlow");
+    text(this.splitVoteBtn, "hud.splitVote");
+    attr(this.splitVoteBtn, "title", "hud.splitVote.title");
+    attr(this.feedCard, "aria-label", "hud.feed.label");
+    text(one(".feed h2"), "hud.feed.title");
+    text(this.legendToggle, "hud.legend.toggle");
+    attr(this.feedToggle, "aria-label", "hud.feed.toggle");
+    attr(this.legend, "aria-label", "hud.legend.label");
+    text(one(".legend h2"), "hud.legend.title");
+    // The text node after each icon, so the icon stays.
+    all(".legend-cols li").forEach((li, i) => text(li.lastChild!, LEGEND_KEYS[i]));
+    text(one(".tip"), "hud.tip");
+  }
+
+  /** Shows every text in the current language, the dynamic cells from the last state. */
+  private applyLang() {
+    for (const [node, name, text] of this.texts) {
+      if (name === null) node.textContent = text();
+      else (node as Element).setAttribute(name, text());
+    }
+    if (this.clock) this.setClock(...this.clock);
+    else this.sourceText.textContent = t(this.sourceLabelKey);
+    if (this.connected !== null) this.setConnected(this.connected);
+    this.lastKey = "";
+    if (this.lastState) this.update(this.lastState);
   }
 
   private setFeedOpen(open: boolean) {
@@ -207,6 +283,7 @@ export class Hud {
 
   /** Shows the state of a clock event. The presets mark the chosen factor, not the effective one. */
   setClock(paused: boolean, timeScale: number, factor: number, autoSlow: boolean) {
+    this.clock = [paused, timeScale, factor, autoSlow];
     this.paused = paused;
     this.autoSlow = autoSlow;
     this.pauseBtn.textContent = paused ? t("hud.resume") : t("hud.pause");
@@ -215,15 +292,17 @@ export class Hud {
     this.scaleButtons.forEach((b) => b.classList.toggle("active", Number(b.dataset.scale) === timeScale));
     const election = factor !== timeScale ? t("hud.status.election", { x: formatFactor(factor) }) : "";
     const pausedText = paused ? ` · ${t("hud.status.paused")}` : "";
-    this.sourceText.textContent = `${this.sourceLabel}${pausedText} · ${t("hud.status.speed", { x: formatFactor(timeScale) })}${election}`;
+    this.sourceText.textContent = `${t(this.sourceLabelKey)}${pausedText} · ${t("hud.status.speed", { x: formatFactor(timeScale) })}${election}`;
   }
 
   setConnected(connected: boolean) {
+    this.connected = connected;
     this.conn.classList.toggle("offline", !connected);
     this.conn.title = connected ? t("hud.conn.online") : t("hud.conn.offline");
   }
 
   update(state: ClusterState) {
+    this.lastState = state;
     // Before the early return: the key below does not cover failure counts.
     this.splitVoteBtn.disabled = !state.canSplitVote;
     const leader = state.leader;
@@ -253,6 +332,7 @@ export class Hud {
       .join("");
   }
 
+  /** Adds a line to the feed. The text is final: lines keep the language they were written in. */
   log(text: string, tone: Tone = "info") {
     const li = document.createElement("li");
     li.className = tone;
