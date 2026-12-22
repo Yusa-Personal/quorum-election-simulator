@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Anthya1104/quorum-election-cli/internal/core/raft"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol"
 	"github.com/sirupsen/logrus"
 )
 
@@ -36,20 +37,20 @@ func (n *noOpNotifier) NotifyQuorumEnded() {
 }
 
 type Networker interface {
-	Send(msg raft.Message)
-	SendTo(msg raft.Message, toMemberID int)
+	Send(msg protocol.Message)
+	SendTo(msg protocol.Message, toMemberID int)
 }
 
 // DirectNetworker uses a map of channels for O(1) non-blocking sends.
 type DirectNetworker struct {
-	inboxes map[int]chan raft.Message
+	inboxes map[int]chan protocol.Message
 }
 
-func NewDirectNetworker(inboxes map[int]chan raft.Message) *DirectNetworker {
+func NewDirectNetworker(inboxes map[int]chan protocol.Message) *DirectNetworker {
 	return &DirectNetworker{inboxes: inboxes}
 }
 
-func (dn *DirectNetworker) Send(msg raft.Message) {
+func (dn *DirectNetworker) Send(msg protocol.Message) {
 	// Broadcast to all
 	for id := range dn.inboxes {
 		if id != msg.From {
@@ -58,7 +59,7 @@ func (dn *DirectNetworker) Send(msg raft.Message) {
 	}
 }
 
-func (dn *DirectNetworker) SendTo(msg raft.Message, toMemberID int) {
+func (dn *DirectNetworker) SendTo(msg protocol.Message, toMemberID int) {
 	if ch, ok := dn.inboxes[toMemberID]; ok {
 		select {
 		case ch <- msg:
@@ -80,11 +81,11 @@ type observedNetworker struct {
 	timer    Timer
 }
 
-func (n *observedNetworker) Send(msg raft.Message) {
+func (n *observedNetworker) Send(msg protocol.Message) {
 	n.inner.Send(msg)
 }
 
-func (n *observedNetworker) SendTo(msg raft.Message, toMemberID int) {
+func (n *observedNetworker) SendTo(msg protocol.Message, toMemberID int) {
 	var delay time.Duration
 	if n.latency != nil {
 		delay = n.latency()
@@ -152,9 +153,9 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 	}
 
 	// Phase 1: Pre-allocate all channels (Inboxes)
-	inboxes := make(map[int]chan raft.Message, n)
+	inboxes := make(map[int]chan protocol.Message, n)
 	for i := 0; i < n; i++ {
-		inboxes[i] = make(chan raft.Message, 100)
+		inboxes[i] = make(chan protocol.Message, 100)
 	}
 
 	// Phase 2: Create Lock-Free Networker, reporting each message before it is delivered

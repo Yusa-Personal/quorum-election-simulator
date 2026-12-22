@@ -26,10 +26,13 @@ flowchart TB
     service --> core
     sim --> core
     core --> raft["internal/core/raft"]
+    core --> protocol["internal/protocol"]
+    raft --> protocol
 ```
 
 - `internal/core/raft` holds the election rules and state of one node. It
-  imports nothing: no goroutines, time, randomness, logging or transport.
+  imports only `internal/protocol`: no goroutines, time, randomness, logging or
+  transport.
 - `internal/core` runs a cluster: one goroutine per `Member`, timers, message
   delivery, logging, and the event stream. It knows nothing about the CLI, the
   browser or slow motion.
@@ -191,7 +194,7 @@ resets the failure count. The rules are in `internal/core/raft/node.go`.
 | Rule | Enforced by |
 | --- | --- |
 | `raft` does not import `core`, `sim` or `web`; `core` does not import `sim` or `web`; `sim` does not import `web`. | Compiler (each would be an import cycle) |
-| `raft` imports nothing else (no `time`, `math/rand`, `sync`, logging). | Review only |
+| `raft` imports only `internal/protocol` (no `time`, `math/rand`, `sync`, logging). | Review only |
 | No Go package imports a package above it in the diagram. | Review only |
 | `core.Event` JSON fields (and `omitempty` versus optional), `EventType` values, message kinds and roles match `web/src/sim/events.ts`. | `internal/core/event_contract_test.go` |
 | `web/src` folders import only in the directions of the front-end diagram. | `scripts/web-import-direction.test.mjs` |
