@@ -1,0 +1,157 @@
+package raft
+
+import (
+	"fmt"
+
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol"
+)
+
+// Raft's timer names.
+const (
+	TimerElection    protocol.TimerName = "election"
+	TimerHeartbeat   protocol.TimerName = "heartbeat"
+	TimerQuorumCheck protocol.TimerName = "quorum-check"
+)
+
+// Message kinds that DescribeMessage reports. They equal the message kinds of the
+// observer in internal/core.
+const (
+	kindRequestVote    = "request_vote"
+	kindVoteReply      = "vote_reply"
+	kindHeartbeat      = "heartbeat"
+	kindHeartbeatReply = "heartbeat_reply"
+)
+
+// Notify events. They equal the strings of the matching core.EventType constants.
+const (
+	eventBecameFollower  = "became_follower"
+	eventElectionStarted = "election_started"
+	eventVoteGranted     = "vote_granted"
+	eventBecameLeader    = "became_leader"
+	eventLostQuorum      = "lost_quorum"
+	eventHalted          = "halted"
+)
+
+// Protocol describes Raft to the runtime. Its nodes adapt Node to protocol.Node.
+func Protocol() *protocol.Protocol {
+	return &protocol.Protocol{
+		Name: "raft",
+		Timers: []protocol.TimerSpec{
+			{Name: TimerElection, MinMs: 1500, MaxMs: 3000, Countdown: true},
+			{Name: TimerHeartbeat, MinMs: 500, MaxMs: 500, Periodic: true},
+			{Name: TimerQuorumCheck, MinMs: 2000, MaxMs: 2000, Periodic: true},
+		},
+		NewNode: func(id int, members []int) protocol.Node {
+			return &protocolNode{node: NewNode(id, members)}
+		},
+		DescribeMessage: describeMessage,
+	}
+}
+
+// protocolNode adapts Node to protocol.Node.
+type protocolNode struct {
+	node *Node
+}
+
+func (p *protocolNode) Start() []protocol.Output {
+	return []protocol.Output{protocol.SetTimer{Name: TimerElection}}
+}
+
+func (p *protocolNode) OnMessage(msg protocol.Message) []protocol.Output {
+	return translate(p.node.id, p.node.OnMessage(msg))
+}
+
+func (p *protocolNode) OnTimer(name protocol.TimerName) []protocol.Output {
+	switch name {
+	case TimerElection:
+		return translate(p.node.id, p.node.OnElectionTimeout())
+	case TimerHeartbeat:
+		return translate(p.node.id, p.node.OnHeartbeatTick())
+	case TimerQuorumCheck:
+		return translate(p.node.id, p.node.OnQuorumCheck())
+	}
+	return nil
+}
+
+func (p *protocolNode) Status() protocol.Status {
+	s := p.node.Status()
+	return protocol.Status{
+		ID:       s.ID,
+		Role:     s.Role.String(),
+		Term:     s.Term,
+		LeaderID: s.LeaderID,
+		Failures: s.ElectionFailures,
+		Halted:   s.Halted,
+	}
+}
+
+// translate turns the outputs of member id into protocol outputs, in order.
+func translate(id int, outs []Output) []protocol.Output {
+	if outs == nil {
+		return nil
+	}
+	res := make([]protocol.Output, 0, len(outs))
+	for _, out := range outs {
+		switch o := out.(type) {
+		case Send:
+			res = append(res, protocol.Send{Msg: o.Msg})
+		case ResetElectionTimer:
+			res = append(res, protocol.SetTimer{Name: TimerElection})
+		case StopElectionTimer:
+			res = append(res, protocol.CancelTimer{Name: TimerElection})
+		case StartHeartbeats:
+			res = append(res, protocol.SetTimer{Name: TimerQuorumCheck}, protocol.SetTimer{Name: TimerHeartbeat})
+		case StopHeartbeats:
+			res = append(res, protocol.CancelTimer{Name: TimerHeartbeat}, protocol.CancelTimer{Name: TimerQuorumCheck})
+		case BecameFollower:
+			res = append(res, protocol.Notify{
+				Event: eventBecameFollower, Term: o.Term,
+				Log: fmt.Sprintf("Member %d: Becoming Follower for term %d", id, o.Term),
+			})
+		case StartedElection:
+			res = append(res, protocol.Notify{
+				Event: eventElectionStarted, Term: o.Term, Failures: o.Failures,
+				Log: fmt.Sprintf("Member %d: Starting election for term %d (Failures: %d)", id, o.Term, o.Failures),
+			})
+		case VoteGranted:
+			res = append(res, protocol.Notify{
+				Event: eventVoteGranted, Peer: o.Candidate, Term: o.Term,
+				Log: fmt.Sprintf("Member %d: Voted for %d in term %d", id, o.Candidate, o.Term),
+			})
+		case BecameLeader:
+			res = append(res, protocol.Notify{
+				Event: eventBecameLeader, Term: o.Term, Votes: o.Votes,
+				Log: fmt.Sprintf("Member %d: Won election for term %d with %d votes", id, o.Term, o.Votes),
+			})
+		case LostQuorum:
+			res = append(res, protocol.Notify{
+				Event: eventLostQuorum, Contacted: o.Contacted,
+				Log:   fmt.Sprintf("Member %d: Lost quorum (contacted %d peers). Stepping down.", id, o.Contacted),
+				Level: protocol.Warn,
+			})
+		case Halted:
+			res = append(res, protocol.Notify{
+				Event: eventHalted, Failures: o.Failures,
+				Log:   fmt.Sprintf("Member %d: Exceeded max election failures (%d). Stopping.", id, MaxElectionFailures),
+				Level: protocol.Error,
+			}, protocol.Halt{})
+		}
+	}
+	return res
+}
+
+// describeMessage mirrors the message fields of the observer in internal/core. A payload
+// it does not know gives the zero MessageInfo.
+func describeMessage(msg protocol.Message) protocol.MessageInfo {
+	switch p := msg.Payload.(type) {
+	case RequestVoteArgs:
+		return protocol.MessageInfo{Kind: kindRequestVote, Term: p.Term}
+	case RequestVoteReply:
+		return protocol.MessageInfo{Kind: kindVoteReply, Term: p.Term, Granted: p.VoteGranted}
+	case AppendEntriesArgs:
+		return protocol.MessageInfo{Kind: kindHeartbeat, Term: p.Term}
+	case AppendEntriesReply:
+		return protocol.MessageInfo{Kind: kindHeartbeatReply, Term: p.Term, Granted: p.Success}
+	}
+	return protocol.MessageInfo{}
+}
