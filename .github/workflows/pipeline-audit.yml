@@ -86,7 +86,7 @@ jobs:
                 else "Checked \(.checked) commit(s) after `\(.from[0:10])`, up to `\(.tip[0:10])`: \(.findings | length) finding(s)."
                 end,
                 ((.findings // [])[] | "- `\(.commit)`: `\(.reason)`" + (if .pr then " (#\(.pr))" else "" end))
-              ' "$out"
+              ' "$out" || echo "The command printed no readable result (exit $status)."
               if [ "$status" -ne 0 ]; then
                 echo
                 echo "A finding is a commit on the branch that did not come from GitHub's own merge of a pull request. The kit's \`docs/audit.md\` explains each reason."
@@ -102,8 +102,19 @@ jobs:
           since="$(date -u -d "$WINDOW_DAYS days ago" +%Y-%m-%dT%H:%M:%SZ)"
           upto="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           out="$RUNNER_TEMP/out/backtest.jsonl"
-          node "$RUNNER_TEMP/kit/src/cli.js" backtest --repo "$GITHUB_REPOSITORY" --repo-dir "$GITHUB_WORKSPACE" --since "$since" --until "$upto" --base "$BACKTEST_BASE" > "$out"
+          status=0
+          node "$RUNNER_TEMP/kit/src/cli.js" backtest --repo "$GITHUB_REPOSITORY" --repo-dir "$GITHUB_WORKSPACE" --since "$since" --until "$upto" --base "$BACKTEST_BASE" > "$out" || status=$?
           cat "$out"
+          if [ "$status" -ne 0 ]; then
+            detail="$(tail -n 1 "$out" | jq -r '.detail // .error // empty' 2> /dev/null || true)"
+            {
+              echo
+              echo "### \`backtest\` of \`$BACKTEST_BASE\`"
+              echo
+              echo "The query failed (exit $status), so nothing was replayed.${detail:+ Detail: $detail}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
           summary="$(tail -n 1 "$out" | jq -ec '.summary')"
           # The kit at today's pin cannot read a manifest that still has a key
           # the kit has dropped since, and answers `blocked:manifest` for every
@@ -140,7 +151,20 @@ jobs:
           failed=0
           for base in $AUDIT_BASES; do
             out="$RUNNER_TEMP/out/activity-${base//\//_}.json"
-            gh api --paginate "repos/$GITHUB_REPOSITORY/activity?ref=refs/heads/$base&time_period=month&per_page=100" | jq -s 'add // []' > "$out"
+            status=0
+            gh api --paginate "repos/$GITHUB_REPOSITORY/activity?ref=refs/heads/$base&time_period=month&per_page=100" > "$out.pages" || status=$?
+            if [ "$status" -ne 0 ]; then
+              cat "$out.pages"
+              {
+                echo
+                echo "### Updates of \`$base\`"
+                echo
+                echo "The activity list could not be read (exit $status), so nothing was checked."
+              } >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+              continue
+            fi
+            jq -s 'add // []' "$out.pages" > "$out"
             recent="$(jq -c --argjson since "$since" '[.[] | select((.timestamp | fromdateiso8601) >= $since)]' "$out")"
             other="$(jq -c '[.[] | select(.activity_type != "pr_merge" and .activity_type != "merge_queue_merge")]' <<< "$recent")"
             echo "$recent"
