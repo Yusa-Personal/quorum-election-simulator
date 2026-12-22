@@ -93,6 +93,13 @@ workflow file unchanged: a queued PR that edits it runs its edited version, with
 procedural, not technical: changes under `.github/` are merged by the owner,
 and the night runner never authors them.
 
+If the gate's run for a merge group ends in startup failure with "Event
+'merge_group' is not allowed to trigger Actions workflows", a repository
+Actions policy for this workflow does not allow that event. No status is
+posted, so the queue drops the PR at its timeout. Add `merge_group` to the
+policy's allowed events and queue the PR again; GitHub does not let such a run
+be re-run.
+
 The privileged workflow always checks out main, never PR code, installs no
 project dependencies and uses only read permissions plus `statuses: write`.
 The normal `check` job runs the gate's tests with a read-only token. Do not
