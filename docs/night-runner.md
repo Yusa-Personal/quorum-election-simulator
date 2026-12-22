@@ -563,8 +563,8 @@ opens.
   be running at the next scheduled start; claims and the open-pull-request cap
   keep two runs off the same item.
 - The open-pull-request cap and the fix-round cap are the `runner` lane's
-  `max_open` and `max_fix_rounds` in `.agent-line/manifest.json`: 3 and 3. A
-  pull request in the merge queue is open and counts toward the cap.
+  `max_open` and `max_fix_rounds` in `.agent-line/manifest.json`. A pull
+  request in the merge queue is open and counts toward the cap.
 - A turn or wall-clock cap cannot be enforced from outside the session: the
   limits of the first bullet hold only because a run follows this file. The
   other bounds are the two caps of the manifest and the subscription's own
