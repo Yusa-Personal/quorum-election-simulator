@@ -46,8 +46,8 @@ adapter and fixtures. No findings and no summary are different states.
    posts no status, so every group fails only at the queue's timeout.
    Where a repository Actions policy restricts the events of this workflow
    (this repository's is named `codex-review-gate-events`), add `merge_group`
-   to its allowed events first. Without it GitHub refuses to start the
-   workflow for a group, and every group fails the same way.
+   to its allowed events before enabling the queue. Without it GitHub refuses
+   to start the workflow for a group, and every group fails the same way.
 
 Before activation the code alone does not enforce merges. This document does
 not assert that the repository ruleset has already been changed.
