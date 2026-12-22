@@ -32,7 +32,7 @@ entirely in your browser with nothing to install.
 
 ### Download a release
 
-Download and extract the [v0.4.0](https://github.com/yusaanthya/quorum-election-simulator/releases/tag/v0.4.0)
+Download and extract the [v0.4.0](https://github.com/Yusa-Personal/quorum-election-simulator/releases/tag/v0.4.0)
 ZIP archive. It includes prebuilt binaries for Windows, macOS (`darwin`), and
 Linux on both `amd64` and `arm64`, each with the visualizer embedded. Running a
 prebuilt binary does not require Go or Node.js.
@@ -258,7 +258,7 @@ Building from source requires Git and **Go 1.27.4 or later**, as declared in
 later**.
 
 ```sh
-git clone https://github.com/yusaanthya/quorum-election-simulator.git
+git clone https://github.com/Yusa-Personal/quorum-election-simulator.git
 cd quorum-election-simulator
 go run ./cmd/main.go version
 go run ./cmd/main.go play --members 5
@@ -381,7 +381,7 @@ Gate** status; see [the gate's documentation](docs/codex-review-gate.md).
 
 In v0.4.0, the visualizer runs on a controllable simulation clock with pause
 and slow motion. The last two parts of the
-[simulation clock design](https://github.com/yusaanthya/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/sim-clock/2026-11-15-sim-clock-spec.md) ship in
+[simulation clock design](https://github.com/Yusa-Personal/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/sim-clock/2026-11-15-sim-clock-spec.md) ship in
 v0.5.0:
 
 - **Automatic slow motion during the vote exchange**, so the short burst of
@@ -415,12 +415,12 @@ Design:
 
 - [Architecture guide](docs/architecture.md): layers, seams, run modes, role
   transitions, and what enforces each rule.
-- [Simulation clock design](https://github.com/yusaanthya/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/sim-clock/2026-11-15-sim-clock-spec.md): the
+- [Simulation clock design](https://github.com/Yusa-Personal/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/sim-clock/2026-11-15-sim-clock-spec.md): the
   clock behind pause and slow motion, and automatic slow motion during
   elections and the two-candidate scenario (both on `main`, not yet released).
-- [Refactor design](https://github.com/yusaanthya/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/refactor/02-spec.md): the move from member-owned rules
+- [Refactor design](https://github.com/Yusa-Personal/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/refactor/02-spec.md): the move from member-owned rules
   to a pure Raft domain model.
-- [Makefile design](https://github.com/yusaanthya/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/makefile-cleanup/01-spec.md): build behavior and
+- [Makefile design](https://github.com/Yusa-Personal/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/makefile-cleanup/01-spec.md): build behavior and
   acceptance criteria.
 
 How the project is maintained:
