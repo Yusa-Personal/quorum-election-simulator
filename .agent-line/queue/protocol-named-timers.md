@@ -29,7 +29,7 @@ the named files and symbols are the reference.
 ## Acceptance criteria
 
 1. `internal/core/member.go` declares no timer constant or Raft timer field. Every duration comes from `raft`'s timer list.
-2. **Every existing test passes unmodified.** The ones that prove nothing changed:
+2. **Every existing test passes unmodified, with one exception.** In `internal/core/raft_protocol_test.go`, which `protocol-node-interface` added after this item was written, the helper `memberNotifications` sets the three timer fields and uses two of the timer constants. Only that timer setup changes, to build the timer table instead; every other line of the file, its assertions included, stays. The tests that prove nothing changed:
    - `internal/core/observer_test.go` `TestObserverSeesElection`: the initial `election_timer` is ≥1500 ms, and heartbeat messages flow;
    - `TestStopWaitsForStatusInFlight`, `TestStopBeforeRunPublishesNoLiveStatus`;
    - all of `internal/core/splitvote_test.go`, including the "started" eligibility and `TestSplitVoteConcurrent`;

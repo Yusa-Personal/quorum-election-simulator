@@ -29,6 +29,8 @@ Scope:
 
   The view returns dictionary keys and parameters, never resolved text: the HUD
   resolves them again when the language changes (`bindTexts`, `applyLang`).
+  Feed lines are the exception, as today: a line is resolved once, when it is
+  written, and keeps that language.
 - New `web/src/protocols/raft.ts` (the Raft view) and
   `web/src/protocols/index.ts` (lookup by id, Raft as the default). They import
   only from `sim/` and `i18n/`, as `../i18n/index` and not `../i18n`, which the
@@ -80,7 +82,8 @@ Scope:
    the default page URL, passed as the second argument of `replay.mjs`. If
    generated markup makes whitespace differ, the pull request shows the
    normalized comparison and the raw diff.
-2. Switching the language still updates every text: a scratch copy of
+2. Switching the language still updates every text except the feed lines
+   already written, and later feed lines use the new language: a scratch copy of
    `replay.mjs` that clicks `data-action="lang"` once at each checkpoint before
    the capture gives captures identical to the base commit. The copy is not
    committed.
@@ -103,7 +106,11 @@ Scope:
    for those three.
 7. Clicks on kill leader and pause still call `kill` and `pause` as the harness
    asserts, and the split-vote button is enabled in the same states as before
-   (test on `canRun`).
+   (test on `canRun`). A second scratch copy of `replay.mjs`, not committed,
+   shows that the HUD follows `canRun` when nothing else it displays changes:
+   `status` events that change only `failures` take the button from enabled to
+   disabled and back to enabled, while the term and every displayed role stay
+   the same. The pull request shows its output.
 8. Both dictionaries have identical keys, the 17 keys above exist only under
    `raft.`, no key is added or removed, and `scripts/web-i18n.test.mjs` passes.
    The pull request shows that every text is unchanged under the renaming, in
