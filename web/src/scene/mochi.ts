@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { t, type MessageKey } from "../i18n/index";
+import { getLang, t, type MessageKey } from "../i18n/index";
 import type { MemberState } from "../sim/state";
 import { Sigil } from "./magic";
 import { palette } from "./palette";
@@ -394,7 +394,8 @@ export class Mochi {
 
   private updateLabel(m: MemberState) {
     const status = t(!m.alive ? "role.down" : ROLE_LABEL[m.role]);
-    const key = `${status}|${m.term}`;
+    // The language is part of the key, so the label reads its text again after a switch.
+    const key = `${getLang()}|${status}|${m.term}`;
     if (key === this.labelKey) return;
     this.labelKey = key;
     const cls = !m.alive ? "down" : m.role.toLowerCase();

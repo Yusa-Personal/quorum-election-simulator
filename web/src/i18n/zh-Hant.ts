@@ -1,6 +1,6 @@
 /**
- * Traditional Chinese, the page's only language for now. Keys are flat and stable: a second
- * language adds a file with the same keys. `{name}` marks a value that t() fills in.
+ * Traditional Chinese, the page's default language. Keys are flat and stable: every other
+ * language (en.ts) has exactly the same keys. `{name}` marks a value that t() fills in.
  */
 export const zhHant = {
   "hud.subtitle": "Raft leader election · 每位成員就是一個節點",
@@ -43,6 +43,8 @@ export const zhHant = {
   "hud.legend.voteNo": "不投給你",
   "hud.legend.heartbeat": "心跳 Heartbeat",
   "hud.tip": "點一下成員讓它下線 · 拖曳旋轉視角",
+  "hud.lang": "EN",
+  "hud.lang.label": "切換為英文 · Switch to English",
   "role.leader": "隊長",
   "role.candidate": "候選人",
   "role.follower": "追隨者",

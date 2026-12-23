@@ -11,11 +11,39 @@ import { SimClock } from "./sim/clock";
 import type { Role, SimEvent } from "./sim/events";
 import { ServerSource, WasmSource, type SimSource } from "./sim/source";
 import { ClusterState } from "./sim/state";
-import { t } from "./i18n/index";
+import { detectLang, getLang, onLangChange, setLang, t, withLang, type Lang } from "./i18n/index";
 import { createFpsMeter } from "./ui/fps";
 import { Hud } from "./ui/hud";
 
 const params = new URLSearchParams(location.search);
+
+// The language is decided before the HUD is first built, so the page never switches on load.
+const LANG_KEY = "quorum.lang";
+function savedLang(): string | null {
+  try {
+    return localStorage.getItem(LANG_KEY);
+  } catch {
+    return null;
+  }
+}
+function saveLang(lang: Lang) {
+  try {
+    localStorage.setItem(LANG_KEY, lang);
+  } catch {
+    // Storage is unavailable or full: the choice holds for this page only.
+  }
+}
+const preferred = navigator.languages?.length ? navigator.languages : [navigator.language];
+setLang(detectLang(location.search, savedLang(), preferred));
+document.documentElement.lang = getLang();
+onLangChange((lang) => (document.documentElement.lang = lang));
+/** The 中 / EN button: switch, save the choice, and keep a `lang` parameter in step with it. */
+function toggleLang() {
+  const next: Lang = getLang() === "en" ? "zh-Hant" : "en";
+  setLang(next);
+  saveLang(next);
+  if (params.has("lang")) history.replaceState(history.state, "", `${location.pathname}${withLang(location.search, next)}${location.hash}`);
+}
 const wasmMode = import.meta.env.MODE === "wasm";
 const timeScale = clampNumber(params.get("slowmo"), 1, 20, 3);
 const source: SimSource = wasmMode
@@ -94,6 +122,7 @@ const hud = new Hud(document.getElementById("hud")!, source.labelKey, {
   setTimeScale: (scale) => source.setTimeScale(scale),
   setAutoSlow: (enabled) => source.setAutoSlow(enabled),
   splitVote: () => source.splitVote(),
+  toggleLang,
 });
 // The title card is built by the HUD above and changes height with its content; frame the scene again.
 new ResizeObserver(() => stage.resize()).observe(document.querySelector(".title-card")!);
