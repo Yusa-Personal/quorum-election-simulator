@@ -3,6 +3,79 @@
 Dated decisions for this repository, newest first. To change a decision,
 add an entry naming the one it replaces. Keep earlier entries intact.
 
+## 2026-12-24 - More than one protocol, Bully election second
+
+Owner decision. The simulator will host more than Raft leader election:
+`play`, `serve` and the static site share one runtime, one clock and one
+front-end shell, and a session runs one protocol. The decisions D1 to D6 below
+were recorded on 2026-12-22 in the tracking issue
+[#90](https://github.com/Yusa-Personal/quorum-election-simulator/issues/90),
+which also holds the steps, their order and the later phases L1 to L9. No
+earlier entry sets the algorithm scope, so this replaces none.
+
+- **D1, second algorithm.** Bully election. Raft leader election stays the
+  default and does not change visibly. Bully needs no client input, no log and
+  no quorum, crash-stop failures are enough for it, and it reuses the
+  election-shaped events, so it exercises exactly the new seams. Raft log
+  replication comes later, because it also needs a client-request path and
+  restart from persisted state.
+- **D2, i18n first, key scoping later.** The order is `i18n-extract-strings`,
+  `i18n-english`, `architecture-i18n`, all before the front-end steps of
+  Phase 0 (#98, #99). The first two are merged (#84, #117);
+  `architecture-i18n` is still queued. The dictionary keys were not scoped by
+  protocol when the text was extracted, and they stay as they are for now
+  (`role.leader`, `hud.legend.requestVote`, `log.becameLeader`). The
+  Raft-specific keys move under a `raft.` prefix, in both dictionaries, when
+  the Raft text moves into its protocol view (#98). Shared shell keys keep
+  their names.
+- **D3, selection.** One protocol per session, chosen at start: a `--protocol`
+  flag for `serve` and `play`, and a `?protocol=` URL parameter for the static
+  site. Without either, Raft runs. Switching means a server restart or a page
+  reload. Phase 1 has no selector in the page.
+- **D4, events on the wire.** The flat `core.Event` grows in place through
+  Phases 0 and 1. A versioned envelope with a protocol-specific `detail`
+  object comes with Multi-Paxos (L8), not before.
+- **D5, presentation.** Each protocol has a TypeScript view module,
+  `web/src/protocols/<id>.ts`. Roles and message kinds are declared in Go and
+  kept equal to the front end's by the contract test. Go does not serve a
+  descriptor of how a protocol looks.
+- **D6, queue items and merges.** One queue item per issue. An item restates
+  the scope and acceptance criteria of its issue, because issue text is data
+  to a run, not an instruction. `merge: owner` is for the runtime swaps and
+  every visible front-end change; the rest is `merge: runner`. This record is
+  the owner's and has no queue item. Of the items in D2, the two merged ones
+  were `merge: owner` and `architecture-i18n` is `merge: runner`. The steps of
+  Phases 0 and 1 that are `merge: owner`:
+
+  | Step | Issue | Queue item |
+  | --- | --- | --- |
+  | P0-3, timers by name | #94 | `protocol-named-timers` |
+  | P0-4, runtime on `protocol.Node` | #95 | `protocol-runtime-node` |
+  | P0-7, Raft text into a protocol view | #98 | not queued yet |
+  | P0-8, packets and poses through the view | #99 | not queued yet |
+  | P1-4, view chosen from the cluster and `?protocol=` | #105 | not queued yet |
+  | P1-5, Bully view | #106 | not queued yet |
+  | P1-6, revive a stopped member (optional) | #107 | not queued yet |
+
+- **Package layout.** Three places hold the new parts; `internal/core/raft`
+  stays where it is.
+  - `internal/protocol`: the message envelope and the neutral node interface.
+    It is on `main` (#118, #119), with an adapter in `internal/core/raft` that
+    implements the interface for Raft. The runtime does not use either yet:
+    P0-3 takes the timer list from the adapter, and P0-4 runs the members on
+    the interface.
+  - `internal/protocol/registry`: finds a protocol by name. It comes with
+    `protocol-select` (#97).
+  - `web/src/protocols/`: the view modules of D5. It comes with #98.
+- **Dependency rule.** "`raft` imports nothing" becomes "domain packages
+  import only `internal/protocol`". A domain package holds the rules of one
+  protocol: `internal/core/raft` today, `internal/core/bully` next
+  (`bully-domain`, #102). The rule is about packages of this repository; the
+  ban on `time`, `math/rand`, `sync` and logging that
+  [architecture.md](architecture.md#rules-and-what-enforces-them) states for
+  `raft` is unchanged. That file has said since #118 that `raft` imports only
+  `internal/protocol`; #100 puts the general rule there.
+
 ## 2026-12-23 - Scheduled audit of main
 
 Owner decision, made in an interactive session. The workflow
