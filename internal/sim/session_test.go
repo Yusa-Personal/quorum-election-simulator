@@ -9,6 +9,11 @@ import (
 	"github.com/Anthya1104/quorum-election-cli/internal/core"
 )
 
+// waitTimeout bounds waitFor and waitFrom. Waiting for a leader needs the room: a split
+// vote is legal, and at TimeScale 1 each one costs up to about 4 seconds because the election
+// slows the clock, so two in a row can take more than 10 seconds.
+const waitTimeout = 30 * time.Second
+
 type eventLog struct {
 	mu     sync.Mutex
 	events []core.Event
@@ -75,7 +80,7 @@ func (l *eventLog) waitFor(t *testing.T, what string, match func(core.Event) boo
 // waitFrom is waitFor for the events recorded at index from or later.
 func (l *eventLog) waitFrom(t *testing.T, from int, what string, match func(core.Event) bool) core.Event {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(waitTimeout)
 	for time.Now().Before(deadline) {
 		l.mu.Lock()
 		for _, e := range l.events[from:] {
