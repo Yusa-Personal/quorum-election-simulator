@@ -211,10 +211,24 @@ h1 span {
   min-width: 34px;
 }
 
-/* English labels are wider than the Chinese ones: widen the card on wide screens so each control row stays inside it */
-@media (min-width: 641px) {
-  html[lang="en"] .title-card {
-    width: 448px;
+/* English labels are wider than the Chinese ones: tighten the controls, not widen the card, which would cover member numbers */
+html[lang="en"] .controls {
+  gap: 6px;
+}
+
+html[lang="en"] .btn {
+  padding: 0 8px;
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+@media (max-width: 640px) {
+  html[lang="en"] .controls {
+    gap: 4px;
+  }
+
+  html[lang="en"] .segmented button {
+    min-width: 30px;
   }
 }
 
