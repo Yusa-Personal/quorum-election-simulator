@@ -28,7 +28,7 @@ Scope:
   - `SplitVote` reads neutral status fields and calls `OnTimer("election")`, so it stays Raft-specific until `protocol-scenarios`.
 - `internal/core/observer.go`: `statusEvent` takes `protocol.Status`; `messageEvent` uses `MessageInfo`. The `Message*` and `EventType` constants stay, because the contract test parses them from this file (internal/core/event_contract_test.go:18-19, 57-94).
 - `internal/core/core_test.go`: mechanical edits only.
-- `internal/core/raft_protocol_test.go` (added by `protocol-node-interface`): compares `DescribeMessage` with a fixed table of expected kind, term and granted values, because `messageEvent` now uses `DescribeMessage` itself.
+- `internal/core/raft_protocol_test.go` (added by `protocol-node-interface`): compares `DescribeMessage` with a fixed table of expected kind, term and granted values, because `messageEvent` now uses `DescribeMessage` itself. For the same reason `TestRaftNotifyMatchesMemberEvents` compares the events that `Member.apply` emits for the adapter's outputs with a fixed table of expected events per step, taken from `main` before this change; its helper `memberNotifications` takes `[]protocol.Output`. The steps and the check that all six event types are covered stay.
 
 Line numbers refer to `main` at `d1d4f79`. Earlier items of this chain move them;
 the named files and symbols are the reference.

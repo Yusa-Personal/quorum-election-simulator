@@ -74,8 +74,13 @@ Scope:
    other kinds, and maps each Raft role to the pose and label key it shows
    today.
 5. A new test checks that an unknown kind, and an unknown style id, resolve to
-   the neutral style and never to nothing. The pull request shows that `spawn`
-   has no path that skips a packet for its style.
+   the neutral style and never to nothing. A scratch check, not committed
+   because the Node tests run before `npm ci`, shows that such a packet is
+   drawn: after `npm ci` it loads `packets.ts` through Vite's `ssrLoadModule`,
+   calls `spawn` on a `PacketSystem` with a real `THREE.Scene` once with the
+   style of an unknown kind and once with an unknown style id, and each call
+   adds one object in the neutral style to the scene. The pull request shows
+   the script and its output.
 6. The full check of `docs/night-runner.md` section 4.1 passes, including the
    type check of `concepts.ts`. A 1280 px screenshot of an election goes under
    Unresolved for the owner. So do the packet looks, the hop, the crown, the
