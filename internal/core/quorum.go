@@ -132,6 +132,7 @@ type Options struct {
 }
 
 func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
+	checkTimerSpecs(raft.Protocol().Timers)
 	childCtx, cancel := context.WithCancel(context.Background())
 
 	notifier, observer := opts.Notifier, opts.Observer
@@ -281,7 +282,7 @@ func (q *Quorum) SplitVote() bool {
 		m := q.members[id]
 		// Node state is read directly: Status and Stop take m.mu themselves.
 		s := m.node.Status()
-		if m.ctx.Err() != nil || m.electionTimer == nil || s.Halted || s.Role == raft.Leader || s.ElectionFailures >= raft.MaxElectionFailures {
+		if m.ctx.Err() != nil || !m.started || s.Halted || s.Role == raft.Leader || s.ElectionFailures >= raft.MaxElectionFailures {
 			continue
 		}
 		byTerm[s.Term] = append(byTerm[s.Term], m)

@@ -47,9 +47,7 @@ func memberNotifications(t *testing.T, id int, outs []raft.Output) []Event {
 	mt := NewMockTimer(time.Unix(0, 0))
 	rec := &eventRecorder{}
 	m := newMember(context.Background(), id, mt, discardNetworker{}, NewMockNotifier(), rec, []int{0, 1, 2}, make(chan protocol.Message, 1), &sync.WaitGroup{})
-	m.electionTimer = mt.NewTimer(time.Second)
-	m.heartbeatTicker = mt.NewTicker(heartbeatInterval)
-	m.quorumCheckTicker = mt.NewTicker(quorumCheckInterval)
+	m.timers = newTimerTable(mt, raft.Protocol().Timers)
 
 	m.mu.Lock()
 	m.apply(outs)
