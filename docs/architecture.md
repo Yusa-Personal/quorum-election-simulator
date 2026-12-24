@@ -59,22 +59,35 @@ flowchart TB
     entry --> scenery["scenery/"]
     entry --> scene["scene/"]
     entry --> simts["sim/"]
+    entry --> i18n["i18n/"]
     ui --> simts
+    ui --> i18n
     scenery --> scene
     scenery --> simts
     scene --> simts
+    scene --> assets["assets/"]
+    scene --> i18n
 ```
 
 - `sim/` turns the event stream into cluster state, mirrors the simulation
   clock (`clock.ts`) and talks to the simulation. It knows nothing about
-  three.js or how anything is drawn.
+  three.js or how anything is drawn. It imports no other folder, `i18n/`
+  included: a source exposes the key of its name (`labelKey`), and the HUD
+  resolves it.
+- `i18n/` holds the player-visible text: the Traditional Chinese and English
+  dictionaries (`zh-Hant.ts`, `en.ts`) and, in `index.ts`, `t`, `setLang`,
+  `onLangChange` and `detectLang`. It imports no other folder.
 - `scene/` holds three.js building blocks that every theme shares: the stage,
-  members, packets, shapes, palette and seeded randomness.
+  members, packets, shapes, palette and seeded randomness. It imports `i18n/`
+  for member labels and `assets/` for model files.
+- `assets/` holds model files and the scripts that build them; it has no
+  TypeScript.
 - `scenery/` holds the themes, each built from `scene/` parts.
 - `ui/` is the HTML overlay. It reads `sim/` state and reports user actions
   through callbacks; it knows nothing about three.js.
 - `main.ts` (the visualizer) and `concepts.ts` (a development page that
-  compares themes) wire the folders together.
+  compares themes) wire the folders together. `main.ts` chooses the language
+  before the HUD is first built and wires the HUD's language toggle.
 
 ## Seams
 
@@ -86,6 +99,12 @@ flowchart TB
 | `core.Observer`, `core.Event` | `internal/core/observer.go` | Every observable change as one flat JSON record. It is the wire format the front end reads, mirrored in `web/src/sim/events.ts`. |
 | `SimSource` | `web/src/sim/source.ts` | Where events come from and where commands go: `ServerSource` or `WasmSource`. |
 | `Theme` | `web/src/scenery/kit.ts` | Scenery, lighting and member styling for one setting. |
+| `t()`, dictionaries | `web/src/i18n/index.ts`, `web/src/i18n/zh-Hant.ts`, `web/src/i18n/en.ts` | Player-visible text from the code that shows it: code names a key, and `t()` returns the text in the current language with its `{name}` placeholders filled in. |
+
+The page's language comes from `detectLang` in `web/src/i18n/index.ts`, in this
+order: a valid `?lang=` parameter (`zh-Hant` or `en`), then the saved choice,
+then the browser's first preferred language (a tag starting with `zh` gives
+Traditional Chinese, anything else English).
 
 An event in a member follows one path: `Member.handle` takes the member's lock,
 calls one `raft.Node` method, executes the returned outputs in order, and
@@ -198,6 +217,7 @@ resets the failure count. The rules are in `internal/core/raft/node.go`.
 | No Go package imports a package above it in the diagram. | Review only |
 | `core.Event` JSON fields (and `omitempty` versus optional), `EventType` values, message kinds and roles match `web/src/sim/events.ts`. | `internal/core/event_contract_test.go` |
 | `web/src` folders import only in the directions of the front-end diagram. | `scripts/web-import-direction.test.mjs` |
+| `zh-Hant.ts` and `en.ts` have identical keys, the same kind of entry (text or function) per key, and the same placeholders per key. | `scripts/web-i18n.test.mjs` |
 | `ServerSource` and `WasmSource` offer the same commands. | Compiler (`tsc`, both implement `SimSource`) |
 | `cmd/wasm`'s `quorumSim` matches `QuorumSimApi` in `web/src/sim/source.ts`, and `internal/web` routes match `ServerSource`. | Review only |
 | Every theme provides what `Theme` requires. | Compiler (`tsc`) |
@@ -223,3 +243,10 @@ CI (`.github/workflows/ci.yml`) runs both tests: `go test -race ./...` and
 - **A Raft rule.** Change `internal/core/raft/node.go` and test it in
   `node_test.go` without goroutines or sleeps. If the rule needs a new effect,
   add an `Output` in `output.go` and execute it in `Member.apply`.
+- **A UI string.** Add or change the key in both `web/src/i18n/zh-Hant.ts` and
+  `web/src/i18n/en.ts`, and show it with `t()`. Player-visible text never goes
+  inline in TypeScript outside `web/src/i18n/`. If a key is missing from one
+  dictionary, `scripts/web-i18n.test.mjs` and `npm run build` (`tsc`) fail.
+  To check that a change leaves the shown text as it was, use the manual
+  harness in `scripts/i18n-replay/`, which CI does not run; see its
+  [README](../scripts/i18n-replay/README.md).

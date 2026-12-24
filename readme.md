@@ -81,7 +81,10 @@ vote requests, hearts are granted votes, grey pebbles are refusals, and mint
 dots are heartbeats. While no leader is alive, a ring beneath each follower
 counts down its election timeout.
 
-In-page controls (labels are in Traditional Chinese):
+The page is in Traditional Chinese and English, with a `中` / `EN` toggle in
+the panel. It first shows the language of a `?lang=` parameter, then the saved
+choice, then Traditional Chinese for a browser that prefers Chinese and English
+otherwise. In-page controls, with their Traditional Chinese labels:
 
 | Control | Effect |
 | --- | --- |
