@@ -1,0 +1,84 @@
+0 0 timer_set timer="election" duration=2397
+0 1 timer_set timer="election" duration=1633
+0 2 timer_set timer="election" duration=2573
+1633 1 notify event="election_started" peer=0 term=1 votes=0 failures=1 contacted=0 level=0 log="Member 1: Starting election for term 1 (Failures: 1)"
+1633 1 timer_set timer="election" duration=1535
+1633 1 message_sent from=1 to=0 type="RequestVote" kind="request_vote" term=1 granted=false latency=236
+1633 1 message_sent from=1 to=2 type="RequestVote" kind="request_vote" term=1 granted=false latency=224
+1633 1 status id=1 role="Candidate" term=1 leader=-1 failures=1 halted=false
+1857 2 notify event="became_follower" peer=0 term=1 votes=0 failures=0 contacted=0 level=0 log="Member 2: Becoming Follower for term 1"
+1857 2 timer_set timer="election" duration=2715
+1857 2 timer_set timer="election" duration=2385
+1857 2 notify event="vote_granted" peer=1 term=1 votes=0 failures=0 contacted=0 level=0 log="Member 2: Voted for 1 in term 1"
+1857 2 message_sent from=2 to=1 type="RequestVoteReply" kind="vote_reply" term=1 granted=true latency=204
+1857 2 status id=2 role="Follower" term=1 leader=-1 failures=0 halted=false
+1869 0 notify event="became_follower" peer=0 term=1 votes=0 failures=0 contacted=0 level=0 log="Member 0: Becoming Follower for term 1"
+1869 0 timer_set timer="election" duration=1697
+1869 0 timer_set timer="election" duration=2248
+1869 0 notify event="vote_granted" peer=1 term=1 votes=0 failures=0 contacted=0 level=0 log="Member 0: Voted for 1 in term 1"
+1869 0 message_sent from=0 to=1 type="RequestVoteReply" kind="vote_reply" term=1 granted=true latency=185
+1869 0 status id=0 role="Follower" term=1 leader=-1 failures=0 halted=false
+2054 1 notify event="became_leader" peer=0 term=1 votes=2 failures=0 contacted=0 level=0 log="Member 1: Won election for term 1 with 2 votes"
+2054 1 timer_cancelled timer="election"
+2054 1 message_sent from=1 to=0 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=257
+2054 1 message_sent from=1 to=2 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=192
+2054 1 timer_set timer="quorum-check" duration=2000
+2054 1 timer_set timer="heartbeat" duration=500
+2054 1 status id=1 role="Leader" term=1 leader=1 failures=0 halted=false
+2246 2 timer_set timer="election" duration=2824
+2246 2 message_sent from=2 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=199
+2246 2 status id=2 role="Follower" term=1 leader=1 failures=0 halted=false
+2311 0 timer_set timer="election" duration=2685
+2311 0 message_sent from=0 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=218
+2311 0 status id=0 role="Follower" term=1 leader=1 failures=0 halted=false
+2554 1 message_sent from=1 to=0 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=247
+2554 1 message_sent from=1 to=2 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=190
+2744 2 timer_set timer="election" duration=2949
+2744 2 message_sent from=2 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=223
+2801 0 timer_set timer="election" duration=1780
+2801 0 message_sent from=0 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=193
+3054 1 message_sent from=1 to=0 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=209
+3054 1 message_sent from=1 to=2 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=248
+3263 0 timer_set timer="election" duration=2109
+3263 0 message_sent from=0 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=198
+3302 2 timer_set timer="election" duration=2663
+3302 2 message_sent from=2 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=197
+3554 1 message_sent from=1 to=0 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=213
+3554 1 message_sent from=1 to=2 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=192
+3746 2 timer_set timer="election" duration=2692
+3746 2 message_sent from=2 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=233
+3767 0 timer_set timer="election" duration=2960
+3767 0 message_sent from=0 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=212
+4000 0 stopped
+4054 1 message_sent from=1 to=0 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=243
+4054 1 message_sent from=1 to=2 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=209
+4263 2 timer_set timer="election" duration=2684
+4263 2 message_sent from=2 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=197
+4554 1 message_sent from=1 to=0 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=209
+4554 1 message_sent from=1 to=2 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=216
+4770 2 timer_set timer="election" duration=1756
+4770 2 message_sent from=2 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=239
+5054 1 message_sent from=1 to=0 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=182
+5054 1 message_sent from=1 to=2 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=227
+5281 2 timer_set timer="election" duration=2949
+5281 2 message_sent from=2 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=182
+5554 1 message_sent from=1 to=0 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=220
+5554 1 message_sent from=1 to=2 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=189
+5743 2 timer_set timer="election" duration=1593
+5743 2 message_sent from=2 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=197
+6054 1 message_sent from=1 to=0 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=200
+6054 1 message_sent from=1 to=2 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=236
+6290 2 timer_set timer="election" duration=1828
+6290 2 message_sent from=2 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=182
+6554 1 message_sent from=1 to=0 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=216
+6554 1 message_sent from=1 to=2 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=220
+6774 2 timer_set timer="election" duration=2774
+6774 2 message_sent from=2 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=258
+7054 1 message_sent from=1 to=0 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=208
+7054 1 message_sent from=1 to=2 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=243
+7297 2 timer_set timer="election" duration=1509
+7297 2 message_sent from=2 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=196
+7554 1 message_sent from=1 to=0 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=183
+7554 1 message_sent from=1 to=2 type="AppendEntries" kind="heartbeat" term=1 granted=false latency=245
+7799 2 timer_set timer="election" duration=1630
+7799 2 message_sent from=2 to=1 type="AppendEntriesReply" kind="heartbeat_reply" term=1 granted=true latency=219
