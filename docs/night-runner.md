@@ -345,18 +345,22 @@ first; a pull request from a fork is never one of them. Its answer names at
 most one pull request (`pr`, with its head commit `headSha`) and an `action`.
 Drafts, pull requests with a `[FAILED] ` or `[NEEDS-DECISION] ` prefix, and
 items with `merge: owner` are the owner's, and `tend` passes over them (a run
-still removes a marker line from them, below); the
-owner takes a pull request out of this section by converting it to a draft or
-adding the prefix. `tend` also passes over a pull request that is in the merge
-queue; such a pull request has a reason with code `in-merge-queue`. Each pull
-request it passes over is an entry of the answer's `skipped`, with its `pr`,
-`verdict` and `reasons`. The answer and its `reasons` are the only evidence
-for what follows. Apart from removing stale marker lines (below), the run acts
-on that one pull request only:
+still removes a marker line from them, below, and `tend` can answer `review`
+for an item with `merge: owner`); the owner takes a pull request out of this
+section by converting it to a draft or adding the prefix. `tend` also passes
+over a pull request that is in the merge queue; such a pull request has a
+reason with code `in-merge-queue`. Each pull request it passes over is an
+entry of the answer's `skipped`, with its `pr`, `verdict` and `reasons`. The
+answer and its `reasons` are the only evidence for what follows. Apart from
+removing stale marker lines (below), the run acts on that one pull request
+only:
 
 - `none`: change nothing. Tending is over.
 - `mark`: prefix the title `[NEEDS-DECISION] ` and add the answer's `note`
   under `## Review fixes`.
+- `review`: add the answer's `note` under `## Review fixes`, then request a
+  review (below). If the body cannot be written, post nothing: the note is
+  what keeps a later `tend` from answering `review` again.
 - `fix`: **Fix**, below.
 - `update`: **Update**, below.
 - `merge`: **Merge**, below. Nothing else hands a pull request to the merge
@@ -384,8 +388,8 @@ ends in a carriage return counts as equal.
 
 After each `tend` answer, before acting on it, remove the marker line from:
 
-- the answer's own `pr`, when its `action` is `mark`, `fix` or `update` and
-  none of its `reasons` has code `in-merge-queue`;
+- the answer's own `pr`, when its `action` is `mark`, `review`, `fix` or
+  `update` and none of its `reasons` has code `in-merge-queue`;
 - each pull request in `skipped` that has a reason with code `queue-failed`,
   `queue-dequeued` or `queue-removal-unreadable`. It was removed from the
   merge queue: by the merge queue itself after failed or timed-out checks
@@ -442,10 +446,10 @@ stop tending.
 **Requesting a review.** The native reviewer reviews a pull request when it
 opens and does not review later commits on its own
 ([codex-review-gate.md](codex-review-gate.md), "Review after a push"). After a
-push under Fix or Update, post one comment whose whole text is the reviewer's
-mention followed by the word `review`, with the comment call of section 3
-("GitHub calls"). Post it once per pushed head, and never
-while a merge of that pull request is in progress.
+push under Fix or Update, or for a `review` answer, post one comment whose
+whole text is the reviewer's mention followed by the word `review`, with the
+comment call of section 3 ("GitHub calls"). Post it once for that push or
+answer, and never while a merge of that pull request is in progress.
 
 **Merge.** This hands the pull request to the merge queue. In order:
 

@@ -3,6 +3,24 @@
 Dated decisions for this repository, newest first. To change a decision,
 add an entry naming the one it replaces. Keep earlier entries intact.
 
+## 2026-12-24 - The night runner asks once more for a review without a result
+
+Owner decision. A native review can complete and leave its findings fields
+`null`. **Codex Review Gate** rightly gives `error` for that, and `tend` used
+to pass over such a pull request in every later run. The run now requests that
+review again, at most once per head. A failed review, a usage limit or an
+unknown format still waits for the owner. The merge conditions and the gate do
+not change.
+
+- **Who decides.** The kit: `tend` answers `review`
+  ([kit PR 31](https://github.com/yusaanthya/agent-pipeline-kit/pull/31)). The
+  manifest pins the kit that has it, and section 6 of
+  [night-runner.md](night-runner.md) says what the run does. This changes one
+  rule of that section: a review was requested only after a push.
+- **Why.** It was seen once, on 2026-12-24, on a pull request of another
+  repository that uses the same kit. A second review of the same head was
+  clean.
+
 ## 2026-12-24 - More than one protocol, Bully election second
 
 Owner decision. The simulator will host more than Raft leader election:
