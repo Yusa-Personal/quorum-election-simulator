@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url';
 const ALLOWED = {
   sim: [],
   i18n: [],
+  protocols: ['sim', 'i18n'],
   scene: ['sim', 'assets', 'i18n'],
   scenery: ['scene', 'sim'],
   ui: ['sim', 'i18n'],
-  '.': ['sim', 'scene', 'scenery', 'ui', 'i18n'],
+  '.': ['sim', 'scene', 'scenery', 'ui', 'i18n', 'protocols'],
 };
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'web', 'src');

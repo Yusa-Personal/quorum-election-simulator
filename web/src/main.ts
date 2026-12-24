@@ -7,6 +7,7 @@ import { Sparkles } from "./scene/sparkles";
 import { Stage } from "./scene/stage";
 import { academy } from "./scenery/academy";
 import { standAt, type Theme } from "./scenery/kit";
+import { protocolView } from "./protocols/index";
 import { SimClock } from "./sim/clock";
 import type { Role, SimEvent } from "./sim/events";
 import { ServerSource, WasmSource, type SimSource } from "./sim/source";
@@ -111,7 +112,8 @@ let castReady = false;
 /** Shader warm-ups in flight. Frames are not drawn meanwhile, so no draw waits for a program link. */
 let warming = 0;
 
-const hud = new Hud(document.getElementById("hud")!, source.labelKey, {
+const view = protocolView();
+const hud = new Hud(document.getElementById("hud")!, source.labelKey, view, {
   restart: (n) => source.restart(n),
   killLeader: () => {
     const leader = state.leader;
@@ -197,29 +199,14 @@ function onEvent(e: SimEvent) {
       }
       break;
     }
-    case "election_started":
-      hud.log(t("log.electionStarted", { member: e.member, term: e.term }));
-      break;
-    case "vote_granted":
-      hud.log(t("log.voteGranted", { member: e.member, peer: e.peer }), "vote");
-      break;
-    case "became_leader":
-      hud.log(t("log.becameLeader", { member: e.member, votes: e.votes }), "good");
-      if (bean) sparkles.burst(bean.root.getWorldPosition(from));
-      break;
-    case "lost_quorum":
-      hud.log(t("log.lostQuorum", { member: e.member }), "bad");
-      break;
-    case "halted":
-      hud.log(t("log.halted", { member: e.member }), "bad");
-      break;
     case "stopped":
-      if (!state.members[e.member]?.halted) hud.log(t("log.stopped", { member: e.member }), "bad");
-      break;
-    case "quorum_ended":
-      hud.log(t("log.quorumEnded"), "bad");
+      // The halted line already said so.
+      if (state.members[e.member].halted) return;
       break;
   }
+  const line = view.feed(e);
+  if (line) hud.log(t(line.key, line.params), line.tone);
+  if (e.type === "became_leader" && bean) sparkles.burst(bean.root.getWorldPosition(from));
 }
 
 // Clicking a bean stops it; a drag that rotates the camera does not count.
