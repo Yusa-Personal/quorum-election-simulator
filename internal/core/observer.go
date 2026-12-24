@@ -1,9 +1,6 @@
 package core
 
-import (
-	"github.com/Anthya1104/quorum-election-cli/internal/core/raft"
-	"github.com/Anthya1104/quorum-election-cli/internal/protocol"
-)
+import "github.com/Anthya1104/quorum-election-cli/internal/protocol"
 
 // EventType names something observable that happened in the cluster.
 type EventType string
@@ -78,30 +75,27 @@ type noOpObserver struct{}
 
 func (noOpObserver) OnEvent(Event) {}
 
-func statusEvent(s raft.Status, alive bool) Event {
+func statusEvent(s protocol.Status, alive bool) Event {
 	return Event{
 		Type:     EventStatus,
 		Member:   s.ID,
 		Term:     s.Term,
-		Role:     s.Role.String(),
+		Role:     s.Role,
 		LeaderID: s.LeaderID,
-		Failures: s.ElectionFailures,
+		Failures: s.Failures,
 		Halted:   s.Halted,
 		Alive:    alive,
 	}
 }
 
-func messageEvent(msg protocol.Message) Event {
-	e := Event{Type: EventMessage, Member: msg.From, Peer: msg.To}
-	switch p := msg.Payload.(type) {
-	case raft.RequestVoteArgs:
-		e.Message, e.Term = MessageRequestVote, p.Term
-	case raft.RequestVoteReply:
-		e.Message, e.Term, e.Granted = MessageVoteReply, p.Term, p.VoteGranted
-	case raft.AppendEntriesArgs:
-		e.Message, e.Term = MessageHeartbeat, p.Term
-	case raft.AppendEntriesReply:
-		e.Message, e.Term, e.Granted = MessageHeartbeatReply, p.Term, p.Success
+// messageEvent reports msg, which its protocol describes as info.
+func messageEvent(msg protocol.Message, info protocol.MessageInfo) Event {
+	return Event{
+		Type:    EventMessage,
+		Member:  msg.From,
+		Peer:    msg.To,
+		Message: info.Kind,
+		Term:    info.Term,
+		Granted: info.Granted,
 	}
-	return e
 }

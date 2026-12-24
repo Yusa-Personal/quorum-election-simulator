@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -12,20 +13,46 @@ import (
 
 func TestRaftDescribeMessageMatchesMessageEvent(t *testing.T) {
 	describe := raft.Protocol().DescribeMessage
-	msgs := []protocol.Message{
-		{From: 0, To: 1, Type: raft.MsgRequestVote, Payload: raft.RequestVoteArgs{Term: 3, CandidateID: 0}},
-		{From: 1, To: 0, Type: raft.MsgRequestVoteReply, Payload: raft.RequestVoteReply{Term: 3, VoteGranted: true}},
-		{From: 2, To: 0, Type: raft.MsgRequestVoteReply, Payload: raft.RequestVoteReply{Term: 4}},
-		{From: 0, To: 2, Type: raft.MsgAppendEntries, Payload: raft.AppendEntriesArgs{Term: 5, LeaderID: 0}},
-		{From: 2, To: 0, Type: raft.MsgAppendEntriesReply, Payload: raft.AppendEntriesReply{Term: 5, Success: true}},
-		{From: 1, To: 0, Type: raft.MsgAppendEntriesReply, Payload: raft.AppendEntriesReply{Term: 6}},
+	tests := []struct {
+		msg  protocol.Message
+		want protocol.MessageInfo
+	}{
+		{
+			protocol.Message{From: 0, To: 1, Type: raft.MsgRequestVote, Payload: raft.RequestVoteArgs{Term: 3, CandidateID: 0}},
+			protocol.MessageInfo{Kind: MessageRequestVote, Term: 3},
+		},
+		{
+			protocol.Message{From: 1, To: 0, Type: raft.MsgRequestVoteReply, Payload: raft.RequestVoteReply{Term: 3, VoteGranted: true}},
+			protocol.MessageInfo{Kind: MessageVoteReply, Term: 3, Granted: true},
+		},
+		{
+			protocol.Message{From: 2, To: 0, Type: raft.MsgRequestVoteReply, Payload: raft.RequestVoteReply{Term: 4}},
+			protocol.MessageInfo{Kind: MessageVoteReply, Term: 4},
+		},
+		{
+			protocol.Message{From: 0, To: 2, Type: raft.MsgAppendEntries, Payload: raft.AppendEntriesArgs{Term: 5, LeaderID: 0}},
+			protocol.MessageInfo{Kind: MessageHeartbeat, Term: 5},
+		},
+		{
+			protocol.Message{From: 2, To: 0, Type: raft.MsgAppendEntriesReply, Payload: raft.AppendEntriesReply{Term: 5, Success: true}},
+			protocol.MessageInfo{Kind: MessageHeartbeatReply, Term: 5, Granted: true},
+		},
+		{
+			protocol.Message{From: 1, To: 0, Type: raft.MsgAppendEntriesReply, Payload: raft.AppendEntriesReply{Term: 6}},
+			protocol.MessageInfo{Kind: MessageHeartbeatReply, Term: 6},
+		},
 	}
-	for _, msg := range msgs {
-		e := messageEvent(msg)
-		got := describe(msg)
-		want := protocol.MessageInfo{Kind: e.Message, Term: e.Term, Granted: e.Granted}
-		if got != want {
-			t.Errorf("DescribeMessage(%+v) = %+v, messageEvent gives %+v", msg, got, want)
+	for _, tt := range tests {
+		got := describe(tt.msg)
+		if got != tt.want {
+			t.Errorf("DescribeMessage(%+v) = %+v, want %+v", tt.msg, got, tt.want)
+		}
+		wantEvent := Event{
+			Type: EventMessage, Member: tt.msg.From, Peer: tt.msg.To,
+			Message: tt.want.Kind, Term: tt.want.Term, Granted: tt.want.Granted,
+		}
+		if e := messageEvent(tt.msg, got); e != wantEvent {
+			t.Errorf("messageEvent(%+v) = %+v, want %+v", tt.msg, e, wantEvent)
 		}
 	}
 }
@@ -42,7 +69,7 @@ func (r *eventRecorder) OnEvent(e Event) { r.events = append(r.events, e) }
 // memberNotifications runs outs through Member.apply for member id and returns the
 // events it emits for notifications, leaving out the timer and stop events that the
 // runtime emits for timer outputs and for stopping.
-func memberNotifications(t *testing.T, id int, outs []raft.Output) []Event {
+func memberNotifications(t *testing.T, id int, outs []protocol.Output) []Event {
 	t.Helper()
 	mt := NewMockTimer(time.Unix(0, 0))
 	rec := &eventRecorder{}
@@ -64,77 +91,70 @@ func memberNotifications(t *testing.T, id int, outs []raft.Output) []Event {
 	return res
 }
 
-// notifyEvents turns each Notify of outs into the Event it stands for.
-func notifyEvents(id int, outs []protocol.Output) []Event {
-	var res []Event
-	for _, out := range outs {
-		if n, ok := out.(protocol.Notify); ok {
-			res = append(res, Event{
-				Type: EventType(n.Event), Member: id,
-				Peer: n.Peer, Term: n.Term, Votes: n.Votes, Failures: n.Failures, Contacted: n.Contacted,
-			})
-		}
-	}
-	return res
-}
-
-// TestRaftNotifyMatchesMemberEvents drives a legacy raft.Node and the adapter through
-// the same events, and checks that each Notify of the adapter equals the event Member
-// emits for the legacy output: the same core.EventType string and exactly the same
-// fields.
+// TestRaftNotifyMatchesMemberEvents drives the Raft adapter through a run and checks the
+// events that Member.apply emits for its outputs. The expected events are the ones Member
+// emitted for the outputs of a bare raft.Node before the runtime ran on protocol.Node.
 func TestRaftNotifyMatchesMemberEvents(t *testing.T) {
 	members := []int{0, 1, 2}
-	legacy := map[int]*raft.Node{}
-	adapter := map[int]protocol.Node{}
+	nodes := map[int]protocol.Node{}
 	for _, id := range members {
-		legacy[id] = raft.NewNode(id, members)
-		adapter[id] = raft.Protocol().NewNode(id, members)
+		nodes[id] = raft.Protocol().NewNode(id, members)
 	}
-	timer := func(id int, name protocol.TimerName, legacyEvent func(*raft.Node) []raft.Output) ([]raft.Output, []protocol.Output) {
-		return legacyEvent(legacy[id]), adapter[id].OnTimer(name)
+	timer := func(id int, name protocol.TimerName) func() []protocol.Output {
+		return func() []protocol.Output { return nodes[id].OnTimer(name) }
 	}
-	message := func(msg protocol.Message) ([]raft.Output, []protocol.Output) {
-		return legacy[msg.To].OnMessage(msg), adapter[msg.To].OnMessage(msg)
+	message := func(msg protocol.Message) func() []protocol.Output {
+		return func() []protocol.Output { return nodes[msg.To].OnMessage(msg) }
 	}
 
-	type step struct {
+	steps := []struct {
 		name string
 		id   int
-		run  func() ([]raft.Output, []protocol.Output)
-	}
-	steps := []step{
-		{"election timeout", 0, func() ([]raft.Output, []protocol.Output) {
-			return timer(0, "election", (*raft.Node).OnElectionTimeout)
+		run  func() []protocol.Output
+		want []Event
+	}{
+		{"election timeout", 0, timer(0, "election"), []Event{
+			{Type: EventElectionStarted, Member: 0, Term: 1, Failures: 1},
 		}},
-		{"vote request", 1, func() ([]raft.Output, []protocol.Output) {
-			return message(protocol.Message{From: 0, To: 1, Type: raft.MsgRequestVote, Payload: raft.RequestVoteArgs{Term: 1, CandidateID: 0}})
+		{"vote request", 1, message(protocol.Message{From: 0, To: 1, Type: raft.MsgRequestVote, Payload: raft.RequestVoteArgs{Term: 1, CandidateID: 0}}), []Event{
+			{Type: EventBecameFollower, Member: 1, Term: 1},
+			{Type: EventVoteGranted, Member: 1, Peer: 0, Term: 1},
 		}},
-		{"vote reply", 0, func() ([]raft.Output, []protocol.Output) {
-			return message(protocol.Message{From: 1, To: 0, Type: raft.MsgRequestVoteReply, Payload: raft.RequestVoteReply{Term: 1, VoteGranted: true}})
+		{"vote reply", 0, message(protocol.Message{From: 1, To: 0, Type: raft.MsgRequestVoteReply, Payload: raft.RequestVoteReply{Term: 1, VoteGranted: true}}), []Event{
+			{Type: EventBecameLeader, Member: 0, Term: 1, Votes: 2},
 		}},
-		{"quorum check", 0, func() ([]raft.Output, []protocol.Output) {
-			return timer(0, "quorum-check", (*raft.Node).OnQuorumCheck)
+		{"quorum check", 0, timer(0, "quorum-check"), []Event{
+			{Type: EventLostQuorum, Member: 0, Contacted: 1},
+			{Type: EventBecameFollower, Member: 0, Term: 1},
 		}},
-	}
-	for i := 0; i <= raft.MaxElectionFailures; i++ {
-		steps = append(steps, step{"repeated election timeout", 2, func() ([]raft.Output, []protocol.Output) {
-			return timer(2, "election", (*raft.Node).OnElectionTimeout)
-		}})
+		{"repeated election timeout 1", 2, timer(2, "election"), []Event{
+			{Type: EventElectionStarted, Member: 2, Term: 1, Failures: 1},
+		}},
+		{"repeated election timeout 2", 2, timer(2, "election"), []Event{
+			{Type: EventElectionStarted, Member: 2, Term: 2, Failures: 2},
+		}},
+		{"repeated election timeout 3", 2, timer(2, "election"), []Event{
+			{Type: EventElectionStarted, Member: 2, Term: 3, Failures: 3},
+		}},
+		{"repeated election timeout 4", 2, timer(2, "election"), []Event{
+			{Type: EventElectionStarted, Member: 2, Term: 4, Failures: 4},
+		}},
+		{"repeated election timeout 5", 2, timer(2, "election"), []Event{
+			{Type: EventElectionStarted, Member: 2, Term: 5, Failures: 5},
+		}},
+		{"repeated election timeout 6", 2, timer(2, "election"), []Event{
+			{Type: EventHalted, Member: 2, Failures: 6},
+		}},
 	}
 
 	seen := map[EventType]bool{}
 	for _, s := range steps {
-		legacyOuts, adapterOuts := s.run()
-		want := memberNotifications(t, s.id, legacyOuts)
-		got := notifyEvents(s.id, adapterOuts)
-		if len(got) != len(want) {
-			t.Fatalf("%s: adapter notifies %+v, Member emits %+v", s.name, got, want)
+		got := memberNotifications(t, s.id, s.run())
+		if !reflect.DeepEqual(got, s.want) {
+			t.Errorf("%s: Member emits %+v, want %+v", s.name, got, s.want)
 		}
-		for i := range want {
-			if got[i] != want[i] {
-				t.Errorf("%s: Notify %d gives %+v, Member emits %+v", s.name, i, got[i], want[i])
-			}
-			seen[want[i].Type] = true
+		for _, e := range got {
+			seen[e.Type] = true
 		}
 	}
 

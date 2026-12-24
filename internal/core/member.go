@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Anthya1104/quorum-election-cli/internal/core/raft"
 	"github.com/Anthya1104/quorum-election-cli/internal/protocol"
 	"github.com/sirupsen/logrus"
 )
@@ -90,14 +89,14 @@ func checkTimerSpecs(specs []protocol.TimerSpec) {
 	}
 }
 
-// Member runs one raft.Node: it turns inbox messages and timer ticks into node events
+// Member runs one protocol.Node: it turns inbox messages and timer ticks into node events
 // and executes the outputs the node returns.
 type Member struct {
 	ID    int
 	Inbox chan protocol.Message
 
 	mu   sync.Mutex // Guards node; held while an event is handled
-	node *raft.Node
+	node protocol.Node
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -108,11 +107,12 @@ type Member struct {
 	observer  Observer
 	wg        *sync.WaitGroup
 
-	lastStatus raft.Status // Last status sent to observer; guarded by mu
+	lastStatus protocol.Status // Last status sent to observer; guarded by mu
 
-	// timers is the timer table, one entry per timer of raft's list. Run creates it
-	// under mu; afterwards it is used only under mu, except that the event loop reads
-	// the channels.
+	timerSpecs []protocol.TimerSpec // The protocol's timers; Run builds timers from them
+	// timers is the timer table, one entry per spec of timerSpecs. Run creates it under
+	// mu; afterwards it is used only under mu, except that the event loop reads the
+	// channels.
 	timers []*namedTimer
 	// started is set under mu when Run has created the timer table.
 	started bool
@@ -123,6 +123,11 @@ func NewMember(ctx context.Context, id int, timer Timer, networker Networker, no
 }
 
 func newMember(ctx context.Context, id int, timer Timer, networker Networker, notifier QuorumEventNotifier, observer Observer, initialPeers []int, inbox chan protocol.Message, wg *sync.WaitGroup) *Member {
+	return newProtocolMember(ctx, defaultProtocol(), id, timer, networker, notifier, observer, initialPeers, inbox, wg)
+}
+
+// newProtocolMember creates a member that runs a node of proto.
+func newProtocolMember(ctx context.Context, proto *protocol.Protocol, id int, timer Timer, networker Networker, notifier QuorumEventNotifier, observer Observer, initialPeers []int, inbox chan protocol.Message, wg *sync.WaitGroup) *Member {
 	memberCtx, cancel := context.WithCancel(ctx)
 	if observer == nil {
 		observer = noOpObserver{}
@@ -131,7 +136,7 @@ func newMember(ctx context.Context, id int, timer Timer, networker Networker, no
 	return &Member{
 		ID:        id,
 		Inbox:     inbox, // Use injected inbox
-		node:      raft.NewNode(id, initialPeers),
+		node:      proto.NewNode(id, initialPeers),
 		ctx:       memberCtx,
 		cancel:    cancel,
 		timer:     timer,
@@ -139,6 +144,8 @@ func newMember(ctx context.Context, id int, timer Timer, networker Networker, no
 		notifier:  notifier,
 		observer:  observer,
 		wg:        wg,
+
+		timerSpecs: proto.Timers,
 	}
 }
 
@@ -147,26 +154,14 @@ func (m *Member) Run() {
 	logrus.Infof("Member %d: Started Raft Node", m.ID)
 
 	m.mu.Lock()
-	// Every timer is created stopped; then the Countdown timer is armed, as the node's
-	// Start would ask. Periodic timers stay stopped until the node sets them.
-	m.timers = newTimerTable(m.timer, raft.Protocol().Timers)
-	countdown := -1
-	var timeout time.Duration
-	for i, t := range m.timers {
-		if t.spec.Countdown {
-			countdown = i
-			timeout = m.armLocked(i)
-			break
-		}
-	}
+	// Every timer is created stopped and stays stopped until the node sets it.
+	m.timers = newTimerTable(m.timer, m.timerSpecs)
 	m.started = true
 	m.lastStatus = m.node.Status()
 	// A member stopped before it started has already published stopped; stay silent.
 	if m.ctx.Err() == nil {
 		m.observer.OnEvent(statusEvent(m.lastStatus, true))
-		if countdown >= 0 {
-			m.observer.OnEvent(Event{Type: EventElectionTimer, Member: m.ID, DurationMs: timeout.Milliseconds()})
-		}
+		m.handleLocked(m.node.Start)
 	}
 	// The event loop has one fixed slot per timer; an unused slot is a nil channel,
 	// which never delivers.
@@ -187,7 +182,7 @@ func (m *Member) Run() {
 			return
 
 		case msg := <-m.Inbox:
-			m.handle(func() []raft.Output { return m.node.OnMessage(msg) })
+			m.handle(func() []protocol.Output { return m.node.OnMessage(msg) })
 
 		case v := <-slots[0]:
 			m.fire(0, v)
@@ -220,21 +215,8 @@ func (m *Member) fireLocked(i int, v time.Time) bool {
 	if !t.spec.Periodic {
 		t.armed = false
 	}
-	m.handleLocked(m.timerEvent(t.spec.Name))
+	m.handleLocked(func() []protocol.Output { return m.node.OnTimer(t.spec.Name) })
 	return true
-}
-
-// timerEvent is the node's handler for the named timer.
-func (m *Member) timerEvent(name protocol.TimerName) func() []raft.Output {
-	switch name {
-	case raft.TimerElection:
-		return m.node.OnElectionTimeout
-	case raft.TimerHeartbeat:
-		return m.node.OnHeartbeatTick
-	case raft.TimerQuorumCheck:
-		return m.node.OnQuorumCheck
-	}
-	panic(fmt.Sprintf("core: no handler for timer %q", name))
 }
 
 // timerIndex is the position of the named timer in the table.
@@ -286,7 +268,7 @@ func (m *Member) cancelTimerLocked(name protocol.TimerName) {
 	}
 }
 
-func (m *Member) handle(event func() []raft.Output) {
+func (m *Member) handle(event func() []protocol.Output) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.handleLocked(event)
@@ -294,7 +276,7 @@ func (m *Member) handle(event func() []raft.Output) {
 
 // handleLocked applies one node event and publishes the resulting status; the caller
 // holds mu.
-func (m *Member) handleLocked(event func() []raft.Output) {
+func (m *Member) handleLocked(event func() []protocol.Output) {
 	// A stopped member processes nothing, even if select picked an event over ctx.Done
 	if m.ctx.Err() != nil {
 		return
@@ -307,47 +289,52 @@ func (m *Member) handleLocked(event func() []raft.Output) {
 	}
 }
 
-func (m *Member) apply(outputs []raft.Output) {
+func (m *Member) apply(outputs []protocol.Output) {
 	for _, out := range outputs {
 		switch o := out.(type) {
-		case raft.Send:
+		case protocol.Send:
 			m.networker.SendTo(o.Msg, o.Msg.To)
-		case raft.ResetElectionTimer:
-			m.setTimerLocked(raft.TimerElection)
-		case raft.StopElectionTimer:
-			m.cancelTimerLocked(raft.TimerElection)
-		case raft.StartHeartbeats:
-			m.setTimerLocked(raft.TimerQuorumCheck)
-			m.setTimerLocked(raft.TimerHeartbeat)
-		case raft.StopHeartbeats:
-			m.cancelTimerLocked(raft.TimerHeartbeat)
-			m.cancelTimerLocked(raft.TimerQuorumCheck)
-		case raft.BecameFollower:
-			logrus.Infof("Member %d: Becoming Follower for term %d", m.ID, o.Term)
-			m.observer.OnEvent(Event{Type: EventBecameFollower, Member: m.ID, Term: o.Term})
-		case raft.StartedElection:
-			logrus.Infof("Member %d: Starting election for term %d (Failures: %d)", m.ID, o.Term, o.Failures)
-			m.observer.OnEvent(Event{Type: EventElectionStarted, Member: m.ID, Term: o.Term, Failures: o.Failures})
-		case raft.VoteGranted:
-			logrus.Infof("Member %d: Voted for %d in term %d", m.ID, o.Candidate, o.Term)
-			m.observer.OnEvent(Event{Type: EventVoteGranted, Member: m.ID, Peer: o.Candidate, Term: o.Term})
-		case raft.BecameLeader:
-			logrus.Infof("Member %d: Won election for term %d with %d votes", m.ID, o.Term, o.Votes)
-			m.observer.OnEvent(Event{Type: EventBecameLeader, Member: m.ID, Term: o.Term, Votes: o.Votes})
-			m.notifier.NotifyLeaderElected(m.ID)
-		case raft.LostQuorum:
-			logrus.Warnf("Member %d: Lost quorum (contacted %d peers). Stepping down.", m.ID, o.Contacted)
-			m.observer.OnEvent(Event{Type: EventLostQuorum, Member: m.ID, Contacted: o.Contacted})
-		case raft.Halted:
-			logrus.Errorf("Member %d: Exceeded max election failures (%d). Stopping.", m.ID, raft.MaxElectionFailures)
-			m.observer.OnEvent(Event{Type: EventHalted, Member: m.ID, Failures: o.Failures})
+		case protocol.SetTimer:
+			m.setTimerLocked(o.Name)
+		case protocol.CancelTimer:
+			m.cancelTimerLocked(o.Name)
+		case protocol.Notify:
+			m.notifyLocked(o)
+		case protocol.Halt:
 			m.stopLocked()
 		}
 	}
 }
 
+// notifyLocked logs n and reports it as an event. The caller holds mu.
+func (m *Member) notifyLocked(n protocol.Notify) {
+	level := logrus.InfoLevel
+	switch n.Level {
+	case protocol.Warn:
+		level = logrus.WarnLevel
+	case protocol.Error:
+		level = logrus.ErrorLevel
+	}
+	logrus.StandardLogger().Log(level, n.Log)
+
+	e := Event{
+		Type:      EventType(n.Event),
+		Member:    m.ID,
+		Peer:      n.Peer,
+		Term:      n.Term,
+		Votes:     n.Votes,
+		Failures:  n.Failures,
+		Contacted: n.Contacted,
+	}
+	m.observer.OnEvent(e)
+	// Shim: QuorumEventNotifier predates Observer and still hears of a new leader here.
+	if e.Type == EventBecameLeader {
+		m.notifier.NotifyLeaderElected(m.ID)
+	}
+}
+
 // Status returns a copy of the node's state; safe to call from any goroutine.
-func (m *Member) Status() raft.Status {
+func (m *Member) Status() protocol.Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.node.Status()

@@ -12,6 +12,11 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// defaultProtocol is the protocol that runs when none is chosen.
+func defaultProtocol() *protocol.Protocol {
+	return raft.Protocol()
+}
+
 type QuorumEventNotifier interface {
 	NotifyMemberRemoved(memberID int)
 	NotifyLeaderElected(leaderID int)
@@ -79,6 +84,9 @@ type observedNetworker struct {
 	observer Observer
 	latency  func() time.Duration
 	timer    Timer
+	// describe says what the observer shows of a message; nil means the default
+	// protocol's DescribeMessage.
+	describe func(protocol.Message) protocol.MessageInfo
 }
 
 func (n *observedNetworker) Send(msg protocol.Message) {
@@ -90,7 +98,11 @@ func (n *observedNetworker) SendTo(msg protocol.Message, toMemberID int) {
 	if n.latency != nil {
 		delay = n.latency()
 	}
-	e := messageEvent(msg)
+	describe := n.describe
+	if describe == nil {
+		describe = defaultProtocol().DescribeMessage
+	}
+	e := messageEvent(msg, describe(msg))
 	e.DurationMs = delay.Milliseconds()
 	n.observer.OnEvent(e)
 
@@ -129,10 +141,16 @@ type Options struct {
 	// Latency, if set, delays each message by the duration it returns, measured in
 	// the timer's time. It must be safe for concurrent use.
 	Latency func() time.Duration
+	// Protocol is the protocol every member runs; nil means raft.Protocol().
+	Protocol *protocol.Protocol
 }
 
 func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
-	checkTimerSpecs(raft.Protocol().Timers)
+	proto := opts.Protocol
+	if proto == nil {
+		proto = defaultProtocol()
+	}
+	checkTimerSpecs(proto.Timers)
 	childCtx, cancel := context.WithCancel(context.Background())
 
 	notifier, observer := opts.Notifier, opts.Observer
@@ -160,7 +178,7 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 	}
 
 	// Phase 2: Create Lock-Free Networker, reporting each message before it is delivered
-	networker := &observedNetworker{inner: NewDirectNetworker(inboxes), observer: observer, latency: opts.Latency, timer: timer}
+	networker := &observedNetworker{inner: NewDirectNetworker(inboxes), observer: observer, latency: opts.Latency, timer: timer, describe: proto.DescribeMessage}
 
 	// Phase 3: Create Members with injected dependencies
 	allMemberIDs := make([]int, 0, n)
@@ -170,7 +188,7 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 
 	for i := 0; i < n; i++ {
 		// Pass the pre-allocated inbox to the member
-		q.members[i] = newMember(childCtx, i, timer, networker, notifier, observer, allMemberIDs, inboxes[i], &q.internalWg)
+		q.members[i] = newProtocolMember(childCtx, proto, i, timer, networker, notifier, observer, allMemberIDs, inboxes[i], &q.internalWg)
 	}
 	return q
 }
@@ -257,6 +275,7 @@ func (q *Quorum) Snapshot() []Event {
 // stays locked from the eligibility check to the second timeout, so either both start an
 // election or nothing changes, both start the same term, and no event is handled between
 // the two. It returns false, having changed nothing, when no such pair exists.
+// It works only for a quorum that runs Raft.
 func (q *Quorum) SplitVote() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -282,7 +301,7 @@ func (q *Quorum) SplitVote() bool {
 		m := q.members[id]
 		// Node state is read directly: Status and Stop take m.mu themselves.
 		s := m.node.Status()
-		if m.ctx.Err() != nil || !m.started || s.Halted || s.Role == raft.Leader || s.ElectionFailures >= raft.MaxElectionFailures {
+		if m.ctx.Err() != nil || !m.started || s.Halted || s.Role == raft.Leader.String() || s.Failures >= raft.MaxElectionFailures {
 			continue
 		}
 		byTerm[s.Term] = append(byTerm[s.Term], m)
@@ -308,7 +327,8 @@ func (q *Quorum) SplitVote() bool {
 		a, b = b, a
 	}
 	logrus.Infof("Split vote: members %d and %d time out together at term %d", pool[a].ID, pool[b].ID, term)
-	pool[a].handleLocked(pool[a].node.OnElectionTimeout)
-	pool[b].handleLocked(pool[b].node.OnElectionTimeout)
+	for _, m := range []*Member{pool[a], pool[b]} {
+		m.handleLocked(func() []protocol.Output { return m.node.OnTimer(raft.TimerElection) })
+	}
 	return true
 }
