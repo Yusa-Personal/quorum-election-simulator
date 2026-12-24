@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "kit": "ac1097a551df8177fd4ed7731b2060eed7e94310",
+  "kit": "9c6b56b3e835f9eca2cf40c8ba6a84f95d6a0ad9",
   "checks": ["check"],
   "codex_clean": "no_blocking",
   "hold_paths": [
