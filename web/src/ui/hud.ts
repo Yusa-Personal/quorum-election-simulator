@@ -1,5 +1,5 @@
-import { onLangChange, t, type MessageKey } from "../i18n/index";
-import type { ClusterState, MemberState } from "../sim/state";
+import { onLangChange, t, type MessageKey, type MessageParams } from "../i18n/index";
+import { ClusterState, type MemberState } from "../sim/state";
 
 export interface HudActions {
   restart(members?: number): void;
@@ -11,6 +11,38 @@ export interface HudActions {
   splitVote(): void;
   /** The 中 / EN button: switch to the other language. */
   toggleLang(): void;
+}
+
+interface HudText {
+  key: MessageKey;
+  params?: MessageParams;
+}
+
+/** One stat cell; `id` is also its data-k name. */
+interface HudStat {
+  id: "term" | "leader" | "alive" | "majority";
+  labelKey: MessageKey;
+  value: string | HudText;
+  crown?: boolean;
+  pending?: boolean;
+  warn?: boolean;
+}
+
+interface HudLegendEntry {
+  column: "members" | "messages";
+  icon: keyof typeof LEGEND_ICONS;
+  key: MessageKey;
+}
+
+/** What the HUD shows of a protocol, as keys that it resolves in the current language. */
+export interface HudView {
+  subtitleKey: MessageKey;
+  /** The stat cells for a state; their ids, order and labels never change. */
+  stats(state: ClusterState): HudStat[];
+  legend: readonly HudLegendEntry[];
+  scenarios: {
+    splitVote: { offered: boolean; key: MessageKey; titleKey: MessageKey; canRun(state: ClusterState): boolean };
+  };
 }
 
 type Tone = "info" | "vote" | "good" | "bad";
@@ -39,10 +71,22 @@ const hollow = svg(`<circle cx="12" cy="12" r="5" fill="none" stroke-width="1.6"
 const pulse = svg(`<circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="1.3" opacity=".6"/>`);
 const chevron = svg(`<path d="M6.5 9.5l5.5 5.5 5.5-5.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`);
 
+/** The class suffix and the drawing of each legend icon. */
+const LEGEND_ICONS = {
+  leader: ["leader", crown],
+  candidate: ["candidate", circle],
+  countdown: ["follower", ring],
+  down: ["down", hollow],
+  ask: ["ask", envelope],
+  yes: ["yes", heart],
+  no: ["no", dot],
+  beat: ["beat", pulse],
+} as const;
+
 const ROLE_TEXT: Record<string, MessageKey> = {
-  leader: "role.leader",
-  candidate: "role.candidate",
-  follower: "role.follower",
+  leader: "raft.role.leader",
+  candidate: "raft.role.candidate",
+  follower: "raft.role.follower",
   down: "role.down",
 };
 
@@ -54,18 +98,7 @@ export function formatFactor(factor: number): string {
   return String(Math.round(factor * 100) / 100);
 }
 
-/** The legend entries in the order they appear, each the text after its icon. */
-const LEGEND_KEYS: MessageKey[] = [
-  "hud.legend.leader",
-  "hud.legend.candidate",
-  "hud.legend.countdown",
-  "hud.legend.down",
-  "hud.legend.requestVote",
-  "hud.legend.voteYes",
-  "hud.legend.voteNo",
-  "hud.legend.heartbeat",
-];
-const STAT_KEYS: MessageKey[] = ["hud.stat.term", "hud.stat.leader", "hud.stat.alive", "hud.stat.majority"];
+const showText = (text: string | HudText) => (typeof text === "string" ? text : t(text.key, text.params));
 
 function memberKind(m: MemberState): string {
   return m.alive ? m.role.toLowerCase() : "down";
@@ -73,10 +106,9 @@ function memberKind(m: MemberState): string {
 
 /** The HTML overlay: cluster stats, member roster, controls, legend and an event feed. */
 export class Hud {
-  private readonly term: HTMLElement;
-  private readonly leader: HTMLElement;
-  private readonly alive: HTMLElement;
-  private readonly majority: HTMLElement;
+  private readonly view: HudView;
+  /** The value cells, in the order of the view's stats. */
+  private readonly statCells: HTMLElement[];
   private readonly conn: HTMLElement;
   private readonly roster: HTMLElement;
   private readonly feedCard: HTMLElement;
@@ -104,20 +136,28 @@ export class Hud {
   /** The automatic slow motion switch of the last clock event; its button acts on it. */
   private autoSlow = true;
 
-  /** @param sourceLabelKey The text key of the event source, which sim/ cannot resolve itself. */
-  constructor(root: HTMLElement, sourceLabelKey: MessageKey, actions: HudActions) {
+  /**
+   * @param sourceLabelKey The text key of the event source, which sim/ cannot resolve itself.
+   * @param view What the protocol shows; an entry file passes it, since ui/ does not import protocols/.
+   */
+  constructor(root: HTMLElement, sourceLabelKey: MessageKey, view: HudView, actions: HudActions) {
+    this.view = view;
+    const stats = view.stats(new ClusterState()); // Before the first update
+    const splitVote = view.scenarios.splitVote;
+    const legendColumn = (column: HudLegendEntry["column"]) =>
+      view.legend
+        .filter((entry) => entry.column === column)
+        .map(({ icon, key }) => `<li><span class="ico ico-${LEGEND_ICONS[icon][0]}">${LEGEND_ICONS[icon][1]}</span>${t(key)}</li>`)
+        .join("\n              ");
     root.innerHTML = `
       <section class="panel title-card">
         <header class="masthead">
           <h1>Quorum<span>Kitties</span></h1>
-          <p class="subtitle">${t("hud.subtitle")}</p>
+          <p class="subtitle">${t(view.subtitleKey)}</p>
         </header><button type="button" class="chip-btn lang-toggle" data-action="lang" aria-label="${t("hud.lang.label")}" title="${t("hud.lang.label")}">${t("hud.lang")}</button>
         <div class="rule" aria-hidden="true"><i></i></div>
         <dl class="stats">
-          <div><dt>${t("hud.stat.term")}</dt><dd data-k="term">0</dd></div>
-          <div><dt>${t("hud.stat.leader")}</dt><dd data-k="leader">—</dd></div>
-          <div><dt>${t("hud.stat.alive")}</dt><dd data-k="alive">0 / 0</dd></div>
-          <div><dt>${t("hud.stat.majority")}</dt><dd data-k="majority">${t("hud.votes", { n: 0 })}</dd></div>
+          ${stats.map((s) => `<div><dt>${t(s.labelKey)}</dt><dd data-k="${s.id}"></dd></div>`).join("\n          ")}
         </dl>
         <ul class="roster" data-k="roster" aria-label="${t("hud.roster.label")}"></ul>
         <div class="controls">
@@ -140,7 +180,7 @@ export class Hud {
         <div class="controls">
           <button type="button" class="btn" data-action="auto-slow" aria-pressed="true">${t("hud.autoSlow")}</button>
           <span class="spacer"></span>
-          <button type="button" class="btn" data-action="split-vote" title="${t("hud.splitVote.title")}">${t("hud.splitVote")}</button>
+          <button type="button" class="btn" data-action="split-vote" title="${t(splitVote.titleKey)}">${t(splitVote.key)}</button>
         </div>
         <p class="conn" data-k="conn"><i></i><span data-k="source"></span></p>
       </section>
@@ -157,16 +197,10 @@ export class Hud {
           <h2>${t("hud.legend.title")}</h2>
           <div class="legend-cols">
             <ul>
-              <li><span class="ico ico-leader">${crown}</span>${t("hud.legend.leader")}</li>
-              <li><span class="ico ico-candidate">${circle}</span>${t("hud.legend.candidate")}</li>
-              <li><span class="ico ico-follower">${ring}</span>${t("hud.legend.countdown")}</li>
-              <li><span class="ico ico-down">${hollow}</span>${t("hud.legend.down")}</li>
+              ${legendColumn("members")}
             </ul>
             <ul>
-              <li><span class="ico ico-ask">${envelope}</span>${t("hud.legend.requestVote")}</li>
-              <li><span class="ico ico-yes">${heart}</span>${t("hud.legend.voteYes")}</li>
-              <li><span class="ico ico-no">${dot}</span>${t("hud.legend.voteNo")}</li>
-              <li><span class="ico ico-beat">${pulse}</span>${t("hud.legend.heartbeat")}</li>
+              ${legendColumn("messages")}
             </ul>
           </div>
           <p class="tip">${t("hud.tip")}</p>
@@ -174,10 +208,8 @@ export class Hud {
       </div>
     `;
     const q = (k: string) => root.querySelector<HTMLElement>(`[data-k="${k}"]`)!;
-    this.term = q("term");
-    this.leader = q("leader");
-    this.alive = q("alive");
-    this.majority = q("majority");
+    this.statCells = stats.map((s) => q(s.id));
+    this.showStats(stats);
     this.conn = q("conn");
     this.roster = q("roster");
     this.feedCard = q("feed-card");
@@ -216,12 +248,12 @@ export class Hud {
     this.legendToggle.addEventListener("click", () => this.setLegendOpen(!this.legend.classList.contains("open")));
 
     root.querySelector('[data-action="lang"]')!.addEventListener("click", () => actions.toggleLang());
-    this.bindTexts(root);
+    this.bindTexts(root, stats);
     onLangChange(() => this.applyLang());
   }
 
   /** Records where each static text of the template above goes, for applyLang. */
-  private bindTexts(root: HTMLElement) {
+  private bindTexts(root: HTMLElement, stats: HudStat[]) {
     const one = (selector: string) => root.querySelector(selector)!;
     const all = (selector: string) => [...root.querySelectorAll(selector)];
     const text = (el: Node, key: MessageKey) => this.texts.push([el, null, () => t(key)]);
@@ -232,8 +264,8 @@ export class Hud {
     text(lang, "hud.lang");
     attr(lang, "aria-label", "hud.lang.label");
     attr(lang, "title", "hud.lang.label");
-    text(one(".subtitle"), "hud.subtitle");
-    all(".stats dt").forEach((dt, i) => text(dt, STAT_KEYS[i]));
+    text(one(".subtitle"), this.view.subtitleKey);
+    all(".stats dt").forEach((dt, i) => text(dt, stats[i].labelKey));
     attr(this.roster, "aria-label", "hud.roster.label");
     const [membersLabel, speedLabel] = all(".ctl-label");
     const [membersGroup, speedGroup] = all(".segmented");
@@ -245,16 +277,17 @@ export class Hud {
     text(speedLabel, "hud.speed.label");
     attr(speedGroup, "aria-label", "hud.speed.group");
     text(this.autoSlowBtn, "hud.autoSlow");
-    text(this.splitVoteBtn, "hud.splitVote");
-    attr(this.splitVoteBtn, "title", "hud.splitVote.title");
+    text(this.splitVoteBtn, this.view.scenarios.splitVote.key);
+    attr(this.splitVoteBtn, "title", this.view.scenarios.splitVote.titleKey);
     attr(this.feedCard, "aria-label", "hud.feed.label");
     text(one(".feed h2"), "hud.feed.title");
     text(this.legendToggle, "hud.legend.toggle");
     attr(this.feedToggle, "aria-label", "hud.feed.toggle");
     attr(this.legend, "aria-label", "hud.legend.label");
     text(one(".legend h2"), "hud.legend.title");
-    // The text node after each icon, so the icon stays.
-    all(".legend-cols li").forEach((li, i) => text(li.lastChild!, LEGEND_KEYS[i]));
+    // The text node after each icon, so the icon stays. The lines are in column order.
+    const legend = (["members", "messages"] as const).flatMap((column) => this.view.legend.filter((entry) => entry.column === column));
+    all(".legend-cols li").forEach((li, i) => text(li.lastChild!, legend[i].key));
     text(one(".tip"), "hud.tip");
   }
 
@@ -304,23 +337,16 @@ export class Hud {
   update(state: ClusterState) {
     this.lastState = state;
     // Before the early return: the key below does not cover failure counts.
-    this.splitVoteBtn.disabled = !state.canSplitVote;
+    const splitVote = this.view.scenarios.splitVote;
+    this.splitVoteBtn.disabled = !(splitVote.offered && splitVote.canRun(state));
     const leader = state.leader;
     const kinds = state.members.map(memberKind);
-    const key = `${state.term}|${leader?.id}|${kinds.join(",")}`;
+    const stats = this.view.stats(state);
+    const key = `${JSON.stringify(stats)}|${leader?.id}|${kinds.join(",")}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
 
-    this.term.textContent = String(state.term);
-    if (leader) {
-      this.leader.innerHTML = `<span class="crown">${crown}</span>${t("member.name", { id: leader.id })}`;
-    } else {
-      this.leader.textContent = state.aliveCount ? t("hud.leader.electing") : "—";
-    }
-    this.leader.classList.toggle("pending", !leader);
-    this.alive.textContent = `${state.aliveCount} / ${state.size}`;
-    this.majority.textContent = t("hud.votes", { n: state.majority });
-    this.alive.classList.toggle("warn", state.aliveCount < state.majority);
+    this.showStats(stats);
     this.killLeaderBtn.disabled = !leader;
     this.sizeButtons.forEach((b) => b.classList.toggle("active", Number(b.dataset.n) === state.size));
 
@@ -330,6 +356,16 @@ export class Hud {
         return `<li class="${kind}" title="${t("member.name", { id })} · ${role}"><b>${id}</b><span>${role}</span></li>`;
       })
       .join("");
+  }
+
+  private showStats(stats: HudStat[]) {
+    stats.forEach(({ value, crown: crowned, pending, warn }, i) => {
+      const cell = this.statCells[i];
+      cell.textContent = showText(value);
+      if (crowned) cell.insertAdjacentHTML("afterbegin", `<span class="crown">${crown}</span>`);
+      cell.classList.toggle("pending", !!pending);
+      cell.classList.toggle("warn", !!warn);
+    });
   }
 
   /** Adds a line to the feed. The text is final: lines keep the language they were written in. */

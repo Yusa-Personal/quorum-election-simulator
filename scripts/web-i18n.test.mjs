@@ -34,8 +34,8 @@ test('t returns the dictionary entry', () => {
 });
 
 test('t fills placeholders once and leaves unknown ones', () => {
-  assert.equal(t('log.becameLeader', { member: 2, votes: 3 }), '成員 2 以 3 票當選隊長');
-  assert.equal(t('hud.votes', { n: 0 }), '0 票');
+  assert.equal(t('raft.log.becameLeader', { member: 2, votes: 3 }), '成員 2 以 3 票當選隊長');
+  assert.equal(t('raft.votes', { n: 0 }), '0 票');
   assert.equal(t('log.connectFailed', { error: '{n} constructor' }), '連線失敗：{n} constructor');
   assert.equal(t('member.title', { id: 1 }), '成員 1 · Term {term}');
   assert.equal(t('member.name', {}), '成員 {id}');
@@ -68,7 +68,7 @@ test('t reads the current language; setLang tells listeners once per change', ()
     setLang('en');
     assert.equal(getLang(), 'en');
     assert.equal(t('member.name', { id: 3 }), 'Member 3');
-    assert.equal(t('role.leader'), 'Leader');
+    assert.equal(t('raft.role.leader'), 'Leader');
     assert.equal(t('hud.lang'), '中');
     setLang('en');
     assert.deepEqual(seen, ['en']);
@@ -82,7 +82,7 @@ test('t reads the current language; setLang tells listeners once per change', ()
 
 test('English role names and member names', () => {
   assert.deepEqual(
-    ['role.leader', 'role.candidate', 'role.follower', 'role.down'].map((k) => en[k]),
+    ['raft.role.leader', 'raft.role.candidate', 'raft.role.follower', 'role.down'].map((k) => en[k]),
     ['Leader', 'Candidate', 'Follower', 'Down'],
   );
   assert.equal(en['member.name'], 'Member {id}');

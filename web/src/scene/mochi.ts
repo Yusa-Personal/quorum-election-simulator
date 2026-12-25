@@ -23,7 +23,7 @@ export interface MemberLook {
 }
 
 const TIMER_SEGMENTS = 72;
-const ROLE_LABEL: Record<string, MessageKey> = { Follower: "role.follower", Candidate: "role.candidate", Leader: "role.leader" };
+const ROLE_LABEL: Record<string, MessageKey> = { Follower: "raft.role.follower", Candidate: "raft.role.candidate", Leader: "raft.role.leader" };
 
 /** Height of the name tag over the ear tips and their fur, or over the leader's lamp. */
 const LABEL_LIFT = 0.42;
