@@ -28,7 +28,7 @@ func TestRaftInitialization(t *testing.T) {
 		if !ok {
 			t.Errorf("Expected member %d to exist, but not found", i)
 		}
-		if m.Status().Role != raft.Follower {
+		if m.Status().Role != raft.Follower.String() {
 			t.Errorf("Member %d should start as Follower, got %v", i, m.Status().Role)
 		}
 		if m.Status().Term != 0 {
@@ -57,7 +57,7 @@ func TestLeaderElection(t *testing.T) {
 		// Check for leader
 		leaderCount := 0
 		for _, m := range q.members {
-			if m.Status().Role == raft.Leader {
+			if m.Status().Role == raft.Leader.String() {
 				leaderCount++
 			}
 		}
@@ -70,7 +70,7 @@ func TestLeaderElection(t *testing.T) {
 	// Check if a leader is elected
 	leaderCount := 0
 	for _, m := range q.members {
-		if m.Status().Role == raft.Leader {
+		if m.Status().Role == raft.Leader.String() {
 			leaderCount++
 		}
 	}
@@ -80,7 +80,7 @@ func TestLeaderElection(t *testing.T) {
 	}
 
 	leaderID := waitForChannelReceive(t, mockNotifier.leaderElectedCh, time.Second, "Leader election notification")
-	if q.members[leaderID].Status().Role != raft.Leader {
+	if q.members[leaderID].Status().Role != raft.Leader.String() {
 		t.Errorf("Notifier reported member %d as leader, but it is %v", leaderID, q.members[leaderID].Status().Role)
 	}
 }
@@ -102,7 +102,7 @@ func TestFailoverReElection(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 		leaderCount := 0
 		for _, m := range q.members {
-			if m.Status().Role == raft.Leader {
+			if m.Status().Role == raft.Leader.String() {
 				leaderCount++
 			}
 		}
@@ -113,7 +113,7 @@ func TestFailoverReElection(t *testing.T) {
 
 	var oldLeaderID int = -1
 	for _, m := range q.members {
-		if m.Status().Role == raft.Leader {
+		if m.Status().Role == raft.Leader.String() {
 			oldLeaderID = m.ID
 		}
 	}
@@ -136,7 +136,7 @@ func TestFailoverReElection(t *testing.T) {
 			if m.ID == oldLeaderID {
 				continue
 			}
-			if m.Status().Role == raft.Leader {
+			if m.Status().Role == raft.Leader.String() {
 				leaderCount++
 			}
 		}
@@ -151,7 +151,7 @@ func TestFailoverReElection(t *testing.T) {
 		if m.ID == oldLeaderID {
 			continue
 		}
-		if m.Status().Role == raft.Leader {
+		if m.Status().Role == raft.Leader.String() {
 			leaderCount++
 			newLeaderID = m.ID
 		}
@@ -181,7 +181,7 @@ func TestQuorumLossTermination(t *testing.T) {
 
 		leaderCount := 0
 		for _, m := range q.members {
-			if m.Status().Role == raft.Leader {
+			if m.Status().Role == raft.Leader.String() {
 				leaderCount++
 			}
 		}
@@ -213,7 +213,7 @@ func TestQuorumLossTermination(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 
 		alive := q.members[2].IsAlive()
-		failures := q.members[2].Status().ElectionFailures
+		failures := q.members[2].Status().Failures
 
 		if !alive {
 			t.Logf("Member 2 stopped as expected. Failures: %d", failures)
@@ -223,7 +223,7 @@ func TestQuorumLossTermination(t *testing.T) {
 	}
 
 	if !stopped {
-		failures := q.members[2].Status().ElectionFailures
+		failures := q.members[2].Status().Failures
 		t.Fatalf("Member 2 did not stop after quorum loss. Current failures: %d", failures)
 	}
 	q.Stop()
