@@ -423,6 +423,14 @@ button {
   transition: background 0.2s ease, color 0.2s ease;
 }
 
+/* The six slow-motion presets share their row with the pause button: narrow them so that it, and the wider "Resume", end inside the card */
+@media (min-width: 641px) {
+  .segmented button[data-scale] {
+    min-width: 28px;
+    padding: 0 5px;
+  }
+}
+
 .segmented button:hover {
   color: var(--ink);
 }
@@ -854,6 +862,15 @@ h2 {
     margin: 0;
     padding: 0;
     border: 0;
+  }
+
+  /* The one visible line may take two rows, so its end (a vote count) is not cut */
+  .feed.collapsed .feed-list li {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
   }
 
   .feed-list li:nth-child(n + 5) {
