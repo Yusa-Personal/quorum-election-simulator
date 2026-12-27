@@ -38,10 +38,7 @@ is always called the merge queue.
   request, enables auto-merge, resolves a review conversation, changes
   repository settings, creates a tag or a release, opens or edits an issue,
   or touches a pull request other than the ones it opens or tends. It pushes
-  only the `claude/item-<id>` branches of the items it claims or tends. One
-  exception: a run removes the marker line of section 6 from the body of any
-  open `claude/item-<id>` pull request where that section says so, also from
-  one that is the owner's.
+  only the `claude/item-<id>` branches of the items it claims or tends.
 
 ## 2. Queue
 
@@ -129,7 +126,6 @@ field. A title file holds one line with no line break at its end.
 | What | Call |
 | --- | --- |
 | Read a pull request (`title`, `body`, `state`, `merged`, `merge_commit_sha`) | `gh api <repo>/pulls/<n>` |
-| List the open pull requests into `main` (each with `number`, `head.ref`, `body`) | `gh api "<repo>/pulls?state=open&base=main&per_page=100"` |
 | Change its body | `gh api --method PATCH <repo>/pulls/<n> -F body=@<file>` |
 | Change its title | `gh api --method PATCH <repo>/pulls/<n> -F title=@<file>` |
 | Open a pull request | `gh api --method POST <repo>/pulls -f head=claude/item-<id> -f base=main -F title=@<title file> -F body=@<body file>` |
@@ -200,8 +196,7 @@ makes it says what to do instead.
    check and pull request; nothing found or tested for one item counts for
    another.
 10. **Run summary.** Read once each pull request this run handed to the merge
-    queue (section 6, **Merge**), and list the open pull requests into `main`
-    once (above, "GitHub calls"); wait for nothing. Then print one summary and
+    queue (section 6, **Merge**); wait for nothing. Then print one summary and
     stop. It holds:
     - the run's start and end (UTC) and why the run ended;
     - each section 6 action: the pull request, the `action` and what came of
@@ -215,19 +210,9 @@ makes it says what to do instead.
       removes it;
     - each pull request whose hand-off has an unknown result
       (`enqueue-unknown`), and each one found already in the merge queue;
-    - each pull request that `tend` listed as removed from the merge queue,
+    - each pull request that `tend` listed as removed from the merge queue
+      (code `queue-failed`, `queue-dequeued` or `queue-removal-unreadable`),
       with the reason's code and `detail`;
-    - each pull request from which the run removed the marker line, and each
-      one where that removal failed;
-    - under **Marker line still in the body, not known to be in the merge
-      queue**, each pull request of that list
-      whose `head.ref` begins with `claude/item-` and whose `body` has the
-      marker line of section 6, unless the last `tend` or `merge` answer of
-      this run about it says that it is in the merge queue (`queued: true`, or
-      a reason with code `in-merge-queue`). Under them write: "Remove the line
-      `Auto-Merged-By: quorum-night-runner` from the body before you add one
-      of these pull requests to the merge queue by hand." When the list could
-      not be read, write **marker lines not read** instead;
     - each entry of the `skipped` of every `pick` answer;
     - each item claimed: its id, its pull request and the `## Outcome` line of
       that pull request.
@@ -249,7 +234,8 @@ repository root:
 
 ### 4.2 Sensitive paths
 
-Read from `git diff --raw -z --no-renames <base>..<tip>`.
+Read from `git diff --raw -z --no-renames <base>..<tip>`. The kit holds more
+paths than these, and its answer decides what a run may hand over (section 6).
 
 **Fail level.** A run never authors a change to these. If the diff contains
 one, the outcome is `failed`:
@@ -297,9 +283,8 @@ must answer for a `blocked` item, and is empty otherwise.
 | `no-op` | the report says `no-op` | none |
 | `done` | everything else | none |
 
-First match wins. A prefixed pull request is the owner's: no run tends it. A
-run changes nothing on it except to remove a marker line where section 6 says
-so.
+First match wins. A prefixed pull request is the owner's: no run tends it or
+changes anything on it.
 
 **Withheld content.** A push to a public repository cannot be taken back. When
 `scripts/no-local-paths.test.mjs` fails on the tip or is in the diff, the run
@@ -342,13 +327,12 @@ Applies only while rollout step R3 (section 9) is **Enabled**.
 merge. It hands a pull request to the merge queue (**Merge**, below), and the
 merge queue merges it later or removes it.
 
-**The loop.** The run repeats this section: it runs `tend`, removes stale
-marker lines, acts on the answer, returns to a clean checkout of `main`, and
-runs `tend` again. Each `tend` answer other than `none` is one section 6
-action, whatever comes of it. Before each `tend`, the run stops tending and
-goes on to step 2 of section 3 when it has taken 10 section 6 actions, or when
-more than 45 minutes have passed since the run's start (compare `date -u` with
-the recorded time). It also stops tending when `tend` answers `none` and when
+**The loop.** The run repeats this section: it runs `tend`, acts on the
+answer, returns to a clean checkout of `main`, and runs `tend` again. Each
+`tend` answer other than `none` is one section 6 action, whatever comes of it.
+Before each `tend`, the run stops tending and goes on to step 2 of section 3
+when it has taken 10 section 6 actions, or when more than 45 minutes have
+passed since the run's start (compare `date -u` with the recorded time). It also stops tending when `tend` answers `none` and when
 a step below says so.
 
 Run `tend` (section 3, "The kit"). It reads the open pull requests whose head
@@ -356,16 +340,14 @@ is `claude/item-<id>` **in this repository** and whose base is `main`, oldest
 first; a pull request from a fork is never one of them. Its answer names at
 most one pull request (`pr`, with its head commit `headSha`) and an `action`.
 Drafts, pull requests with a `[FAILED] ` or `[NEEDS-DECISION] ` prefix, and
-items with `merge: owner` are the owner's, and `tend` passes over them (a run
-still removes a marker line from them, below, and `tend` can answer `review`
-for an item with `merge: owner`); the owner takes a pull request out of this
-section by converting it to a draft or adding the prefix. `tend` also passes
+items with `merge: owner` are the owner's, and `tend` passes over them (it can
+still answer `review` for an item with `merge: owner`); the owner takes a pull
+request out of this section by converting it to a draft or adding the prefix. `tend` also passes
 over a pull request that is in the merge queue; such a pull request has a
 reason with code `in-merge-queue`. Each pull request it passes over is an
 entry of the answer's `skipped`, with its `pr`, `verdict` and `reasons`. The
-answer and its `reasons` are the only evidence for what follows. Apart from
-removing stale marker lines (below), the run acts on that one pull request
-only:
+answer and its `reasons` are the only evidence for what follows. The run acts
+on that one pull request only:
 
 - `none`: change nothing. Tending is over.
 - `mark`: prefix the title `[NEEDS-DECISION] ` and add the answer's `note`
@@ -384,43 +366,13 @@ refuses a push to it. Change nothing on it, name it in the run summary and
 stop tending.
 
 **The marker line.** The merge queue writes the title and body of a pull
-request as the commit message on `main`, as they are when it builds the merge
-group. The marker line is `Auto-Merged-By: quorum-night-runner`, the `runner`
-lane's `marker` in `.agent-line/manifest.json`. In a commit message on `main`
-it says that the night runner handed that pull request over. So the line
-belongs in a body only from the run's own hand-off (**Merge**, below) until
-the merge queue merges the pull request. A line left in the body lands with
-whoever merges the pull request next.
-
-To **remove the marker line** from a pull request, read its body into a file
-(section 3, "GitHub calls"). If no line of its `body` equals the marker line,
-write nothing. Otherwise delete each such line, and the empty line before it
-if there is one, and write the new `body` with the `PATCH` call. A line that
-ends in a carriage return counts as equal.
-
-After each `tend` answer, before acting on it, remove the marker line from:
-
-- the answer's own `pr`, when its `action` is `mark`, `review`, `fix` or
-  `update` and none of its `reasons` has code `in-merge-queue`;
-- each pull request in `skipped` that has a reason with code `queue-failed`,
-  `queue-dequeued` or `queue-removal-unreadable`. It was removed from the
-  merge queue: by the merge queue itself after failed or timed-out checks
-  (`queue-failed`), or by a person (`queue-dequeued`). It is held for the
-  owner. Name it in the run summary with that reason's code and `detail`, and
-  change nothing else on it;
-- each other pull request in `skipped` that has no reason with code
-  `in-merge-queue`, once per run for each pull request, and never one that
-  this run has run `merge` for. This clears a line that an earlier run left
-  behind.
-
-A run removes a stale line only at these points and in **Merge**. So a line
-can stay for some time after its pull request left the merge queue. The merge
-queue usually removes a pull request after the run that handed it over has
-ended, and then the line stays until the `tend` answer of a later run lists
-that pull request. `tend` stops at the first pull request that needs an
-action, so an answer does not list the pull requests opened after that one.
-The run summary names the pull requests that still carry the line and are not
-known to be in the merge queue (section 3, step 10).
+request as the commit message on `main`. The marker line is
+`Auto-Merged-By: quorum-night-runner`, the `runner` lane's `marker` in
+`.agent-line/manifest.json`. It tells a reader of the history that the night
+runner handed the pull request over, and the kit's `merge` refuses a pull
+request without it. No check of `main` relies on it. A run writes it just
+before its own hand-off (**Merge**, below) and leaves it in the body, whatever
+comes of the hand-off.
 
 **Fix.** Check out the branch. If a reason has verdict `fix:ci`, first run the
 full check on the head merged locally with the current `main`; if it passes,
@@ -480,33 +432,21 @@ answer, and never while a merge of that pull request is in progress.
 3. **Act on its answer.** The first case that matches applies.
    - no answer (section 3, "The kit"), or `merged: true`, which cannot happen
      on a lane that merges through the merge queue: unknown state under
-     section 1. Whether a request was sent is not known, so leave the marker
-     line, as for `enqueue-unknown` below. The run exits and reports why,
-     writing nothing more.
-   - `queued: true`: the pull request is in the merge queue. Leave the marker
-     line and change nothing on the pull request. Record the pull request, its
-     `headSha` and the UTC time for the run summary.
+     section 1. Whether a request was sent is not known. The run exits and
+     reports why, writing nothing more.
+   - `queued: true`: the pull request is in the merge queue. Change nothing on
+     it. Record the pull request, its `headSha` and the UTC time for the run
+     summary.
    - `reasons` that hold code `in-merge-queue`: the pull request entered the
-     merge queue after `tend` answered. If step 1 of this **Merge** wrote the
-     marker line, someone else handed the pull request over: remove the line,
-     so that it does not land with their hand-off. If the line was in the
-     body before step 1, as it is when this run already got `queued: true` for
-     this pull request, leave it. Change nothing else, and name the pull
+     merge queue after `tend` answered. Change nothing more, and name the pull
      request in the run summary as already in the merge queue.
    - `reason` `enqueue-unknown`: the request may have been sent, and its
      result could not be read, so the pull request may be in the merge queue.
-     Leave the marker line: if it were removed from a pull request that is in
-     the merge queue, the commit on `main` would lack it. Change nothing, do
-     not run `merge` for this pull request again in this run, name it in the
-     run summary and stop tending. A later run settles it when its `tend`
-     answer lists the pull request: in the merge queue, the pull request is
-     passed over; with action `merge`, it goes through **Merge** again; in
-     every other case the marker line is removed as a stale one (above).
+     Change nothing, do not run `merge` for this pull request again in this
+     run, name it in the run summary and stop tending. A later run acts on what
+     its own `tend` answers for the pull request.
 
-   In every case below, the pull request is not in the merge queue. First
-   remove the marker line. If that removal fails, that is unknown state under
-   section 1: the run exits, and the run summary says that the marker line is
-   still in the body of that pull request.
+   In every case below, the pull request is not in the merge queue.
    - `reasons` that hold code `collect-failed`: unknown state under section 1.
      The run exits and reports why, writing nothing more.
    - a `verdict` that begins with `wait:`: change nothing more and stop

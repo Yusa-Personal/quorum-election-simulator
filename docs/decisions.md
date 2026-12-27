@@ -3,6 +3,43 @@
 Dated decisions for this repository, newest first. To change a decision,
 add an entry naming the one it replaces. Keep earlier entries intact.
 
+## 2026-12-27 - The audit no longer relies on the runner's marker
+
+Owner decision. The night runner writes the line
+`Auto-Merged-By: quorum-night-runner` itself, and the scheduled audit used it
+to decide which merges fail a run. A runner merge that went past the kit would
+probably lack the line, and the audit only listed it. No such merge is known.
+The audit now decides from what GitHub and the kit say.
+
+- **What `backtest` fails a run for.** A pull request from a
+  `claude/item-<id>` branch that landed between 18:50 and 24:00 UTC (02:50 to
+  08:00 in Taipei) and that the gate, replayed, would not have merged, with or
+  without the line. A merge whose evidence could not be read fails it at any
+  hour, as before. Every other merge that the replay does not clear is listed.
+  The second replay, for a manifest that the pinned kit cannot read, now
+  covers the merges that would fail the run.
+- **Why the hour.** A run and the owner merge with the same account, so
+  GitHub's record of a merge does not tell them apart.
+- **A run no longer removes the line.** It writes the line just before its own
+  hand-off and leaves it there. The rules for finding and removing a stale line
+  were about an eighth of [night-runner.md](night-runner.md), and none of the
+  hand-offs so far had left one.
+- **Consequences the owner accepts.** When the owner lands a held item during
+  those hours, the daily run fails until the merge is older than its three-day
+  window. A run started by hand at another hour is only listed. The hours
+  follow the task's schedule and change with it. After a failed hand-off the
+  line can land with the owner's own merge, and a reader of the history then
+  takes it for the runner's.
+
+This replaces:
+
+- in the 2026-12-23 entry "Scheduled audit of main": which merges fail a run
+  because of the replay, which are only listed, and which are replayed a second
+  time;
+- in the 2026-12-22 entry "The merge queue is the only way into main": that a
+  run removes the line, that its summary names the pull requests that still
+  carry it, and that the owner removes it before a hand-off by hand.
+
 ## 2026-12-27 - Finished rollout steps leave the night runner procedure
 
 Owner decision. Steps R0 to R2 in section 9 of
@@ -617,7 +654,7 @@ The owner uses these settings to configure the task. Runs follow
 | Schedule | A cron the owner sets, hourly at most, placed away from the owner's other nightly tasks |
 | Connectors | None. Remove the defaults when creating the task |
 | Secrets | None. Deployment credentials live in a GitHub environment limited to `main` and are never available to a run |
-| Enforcement | The prompt, `docs/night-runner.md` and the agent-pipeline-kit enforce the limits. `tend` and `pick` decide what a run acts on, and the kit's `merge` evaluates a pull request and hands it to the merge queue in one process. The `main` ruleset requires the merge queue, so GitHub refuses a direct merge. Where `AGENT_GATE_HOOK` is set in the run's environment, the repository hook refuses a merge made any other way, a forced push and a push to `main`. Branch rules cannot stop a session that acts with the owner's access (decision 2026-11-15 "Night runner") |
+| Enforcement | The prompt, `docs/night-runner.md` and the agent-pipeline-kit enforce the limits. `tend` and `pick` decide what a run acts on, and the kit's `merge` evaluates a pull request and hands it to the merge queue in one process. The `main` ruleset requires the merge queue, so GitHub refuses a direct merge. Where `AGENT_GATE_HOOK` is set in the run's environment, the repository hook refuses a merge made any other way, a forced push and a push to `main`. The ruleset has no bypass actors, so it also holds for a session that acts with the owner's access; it does not check the other limits |
 | Notifications | Push on completion |
 
 ### Appendix A. Scheduled task prompt
