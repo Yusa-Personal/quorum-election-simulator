@@ -34,11 +34,8 @@ is always called the merge queue.
 - **The reviewer's name.** The text `@codex` appears nowhere in anything a run
   writes, except the single review-request comment of section 6, because the
   mention itself starts a review.
-- **Never.** A run never force-pushes, deletes a branch, approves a pull
-  request, enables auto-merge, resolves a review conversation, changes
-  repository settings, creates a tag or a release, opens or edits an issue,
-  or touches a pull request other than the ones it opens or tends. It pushes
-  only the `claude/item-<id>` branches of the items it claims or tends.
+- **Never.** The limits of the task's prompt hold throughout. A run also
+  touches no pull request other than the ones it opens or tends.
 
 ## 2. Queue
 
@@ -49,21 +46,11 @@ only through a pull request under [the agent rules](../AGENTS.md#agent-pipeline)
 The night runner never writes under `.agent-line/queue/` or merges a pull
 request that changes that directory.
 
-`pick` validates each item (kit README, "Tend and pick a queue"). The run
-summary names invalid items and the runner never selects them.
-The [queue template](decisions.md#example-queue-item)
-is for the owner.
-
-- `id` matches the filename without `.md` and uses lower-case letters,
-  digits and hyphens.
-- Only `status: ready` is selectable. Use another lower-case word such as
-  `hold` to wait. `created` (ISO 8601 with offset) sets the order.
-- Optional `dependsOn` lists prerequisite IDs. For a reverted dependency,
-  the owner re-lands the work under a new item and updates `dependsOn`.
-- Optional `merge` is `runner` (default) or `owner`. With `owner`, the run
-  opens the pull request and never merges it.
-- The body has exactly three headings, `## Goal`, `## Acceptance criteria`
-  and `## Out of scope`.
+`pick` validates each item (the kit's `docs/queue.md`). The run summary names
+invalid items and the runner never selects them. The
+[queue template](decisions.md#example-queue-item) is for the owner. For a
+reverted dependency, the owner re-lands the work under a new item and updates
+`dependsOn`.
 
 ### 2.2 Items that point at a plan
 
@@ -86,7 +73,7 @@ to them and take precedence where stricter. See the 2026-11-15 decisions
 
 The remote `claude/item-<id>` branch claims the item (section 3, step 3).
 `pick` determines claims, including in-progress and orphaned claims, and
-selection order (kit README, "Tend and pick a queue").
+selection order (the kit's `docs/queue.md`).
 
 ## 3. One run
 
@@ -221,16 +208,8 @@ makes it says what to do instead.
 
 ### 4.1 Full check
 
-The full check is the `check` job of `.github/workflows/ci.yml` on `main`; if
-this list and the workflow ever differ, the workflow is the authority. From the
-repository root:
-
-1. `gofmt -l .` prints nothing.
-2. `node --test scripts/*.test.mjs`
-3. `go vet ./...`
-4. `GOOS=js GOARCH=wasm go vet ./cmd/wasm`
-5. `go test -race ./...`
-6. In `web/`: `npm ci`, `npm run build:pages`, `npm run build`.
+The full check is every command of the `check` job of
+`.github/workflows/ci.yml` on `main`, each in the directory that job uses.
 
 ### 4.2 Sensitive paths
 
@@ -335,19 +314,12 @@ when it has taken 10 section 6 actions, or when more than 45 minutes have
 passed since the run's start (compare `date -u` with the recorded time). It also stops tending when `tend` answers `none` and when
 a step below says so.
 
-Run `tend` (section 3, "The kit"). It reads the open pull requests whose head
-is `claude/item-<id>` **in this repository** and whose base is `main`, oldest
-first; a pull request from a fork is never one of them. Its answer names at
-most one pull request (`pr`, with its head commit `headSha`) and an `action`.
-Drafts, pull requests with a `[FAILED] ` or `[NEEDS-DECISION] ` prefix, and
-items with `merge: owner` are the owner's, and `tend` passes over them (it can
-still answer `review` for an item with `merge: owner`); the owner takes a pull
-request out of this section by converting it to a draft or adding the prefix. `tend` also passes
-over a pull request that is in the merge queue; such a pull request has a
-reason with code `in-merge-queue`. Each pull request it passes over is an
-entry of the answer's `skipped`, with its `pr`, `verdict` and `reasons`. The
-answer and its `reasons` are the only evidence for what follows. The run acts
-on that one pull request only:
+Run `tend` (section 3, "The kit"). Its answer names at most one pull request
+(`pr`, with its head commit `headSha`) and an `action`, and lists each one it
+passes over in `skipped`. The owner takes a pull request out of this section by
+converting it to a draft or adding a `[FAILED] ` or `[NEEDS-DECISION] ` prefix.
+The answer and its `reasons` are the only evidence for what follows. The run
+acts on that one pull request only:
 
 - `none`: change nothing. Tending is over.
 - `mark`: prefix the title `[NEEDS-DECISION] ` and add the answer's `note`
@@ -421,14 +393,9 @@ answer, and never while a merge of that pull request is in progress.
    (section 3, "GitHub calls"). If no line of its `body` equals the marker line, append an empty
    line and the marker line to the end of `body` and write it with the `PATCH`
    call. Change nothing else in the body.
-2. **Run the kit's `merge`** with `--pr` set to the answer's `pr`. It
-   evaluates the pull request again. When the verdict is `merge`, the body
-   has the marker line, and the repository and the merge queue squash with the
-   pull request title and body, it asks GitHub once to add the head it
-   evaluated to the merge queue. It then reads the result of that request for
-   up to 30 seconds. It exits `0` only with `queued: true`. With every other
-   answer below it exits non-zero, and the object with `merged` it prints is
-   still its answer.
+2. **Run the kit's `merge`** with `--pr` set to the answer's `pr`. It exits
+   `0` only with `queued: true`. With every other answer below it exits
+   non-zero, and the object with `merged` it prints is still its answer.
 3. **Act on its answer.** The first case that matches applies.
    - no answer (section 3, "The kit"), or `merged: true`, which cannot happen
      on a lane that merges through the merge queue: unknown state under
@@ -513,18 +480,10 @@ opens.
 
 ## 8. Limits and scheduled task settings
 
-- At most 10 section 6 actions and at most 3 items per run. No section 6
-  action and no claim begins more than 45 minutes after the run's start
-  (section 3, step 1). Work begun before then is finished, so a run can still
-  be running at the next scheduled start; claims and the open-pull-request cap
-  keep two runs off the same item.
+- At most 10 section 6 actions and at most 3 items per run, none begun more
+  than 45 minutes after the run's start. Work begun before then is finished.
 - The open-pull-request cap and the fix-round cap are the `runner` lane's
-  `max_open` and `max_fix_rounds` in `.agent-line/manifest.json`. A pull
-  request in the merge queue is open and counts toward the cap.
-- A turn or wall-clock cap cannot be enforced from outside the session: the
-  limits of the first bullet hold only because a run follows this file. The
-  other bounds are the two caps of the manifest and the subscription's own
-  limits.
+  `max_open` and `max_fix_rounds` in `.agent-line/manifest.json`.
 
 For the owner only, see [task settings and prompt](decisions.md#scheduled-task-settings).
 
