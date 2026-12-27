@@ -11,10 +11,14 @@ import (
 	"syscall"
 
 	"github.com/Anthya1104/quorum-election-cli/internal/core"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol/registry"
 	"github.com/sirupsen/logrus"
 )
 
-func RunQuorumSetup(members int) {
+// RunQuorumSetup runs the interactive play command and exits the process when it ends.
+// protocol is a registry name; a name the registry does not know runs registry.Default,
+// so the caller validates it first.
+func RunQuorumSetup(members int, protocol string) {
 	// goroutine for main function flow controlling
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
@@ -40,7 +44,7 @@ func RunQuorumSetup(members int) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		runQuorumCLI(ctx, cancel, members)
+		runQuorumCLI(ctx, cancel, members, protocol)
 	}()
 
 	logrus.Info("Main function waiting for all top-level goroutines to finish...")
@@ -73,7 +77,7 @@ func readInputLoop(ctx context.Context, inputChan chan<- string) {
 }
 
 // manage the CLI tool by context created in main.go
-func runQuorumCLI(ctx context.Context, cancel context.CancelFunc, members int) {
+func runQuorumCLI(ctx context.Context, cancel context.CancelFunc, members int, protocol string) {
 	// channel to read input
 	inputChan := make(chan string)
 	go readInputLoop(ctx, inputChan)
@@ -81,6 +85,11 @@ func runQuorumCLI(ctx context.Context, cancel context.CancelFunc, members int) {
 	var quorum *core.Quorum
 
 	realTimer := core.NewRealTimer()
+
+	proto, ok := registry.Lookup(protocol)
+	if !ok {
+		proto, _ = registry.Lookup(registry.Default)
+	}
 
 restartLoop:
 	for {
@@ -96,7 +105,7 @@ restartLoop:
 		}
 
 		// quorum instance managed by internal context -> only notify the main layer when all goroutines done
-		quorum = core.NewQuorum(members, realTimer, core.NewNoOpNotifier())
+		quorum = core.NewQuorumWithOptions(members, realTimer, core.Options{Protocol: proto})
 		quorum.Start()
 
 	mainLoop:

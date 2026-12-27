@@ -1080,3 +1080,26 @@ func followersAtLatestLeader(log *eventLog, members int) bool {
 	}
 	return true
 }
+
+// The live and the snapshot quorum_started name the protocol. No name and a name the
+// registry does not know run the default.
+func TestSessionProtocol(t *testing.T) {
+	for _, name := range []string{"", "raft", "nosuch"} {
+		t.Run("protocol "+name, func(t *testing.T) {
+			log := &eventLog{}
+			s := New(Config{Members: 3, TimeScale: 1, Protocol: name}, log.add)
+			if got := s.Protocol(); got != "raft" {
+				t.Errorf("Protocol() = %q, want raft", got)
+			}
+			s.Start()
+			defer s.Close()
+
+			if e := log.waitFor(t, "first quorum", isType(core.EventQuorumStarted)); e.Protocol != "raft" {
+				t.Errorf("live quorum_started has protocol %q, want raft", e.Protocol)
+			}
+			if e := s.Snapshot()[0]; e.Type != core.EventQuorumStarted || e.Protocol != "raft" {
+				t.Errorf("Snapshot()[0] = %+v, want quorum_started with protocol raft", e)
+			}
+		})
+	}
+}

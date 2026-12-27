@@ -1,7 +1,11 @@
 package cobra
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/Anthya1104/quorum-election-cli/internal/config"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol/registry"
 	"github.com/Anthya1104/quorum-election-cli/internal/service"
 	"github.com/Anthya1104/quorum-election-cli/internal/sim"
 	"github.com/Anthya1104/quorum-election-cli/internal/web"
@@ -10,6 +14,7 @@ import (
 )
 
 var members int
+var protocolName string
 var serveAddr string
 var serveSlowmo float64
 var rootCmd = &cobra.Command{
@@ -31,8 +36,12 @@ var versionCmd = &cobra.Command{
 var playCmd = &cobra.Command{
 	Use:   "play",
 	Short: "start quorum election game play",
-	Run: func(cmd *cobra.Command, args []string) {
-		service.RunQuorumSetup(members)
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := checkProtocol(protocolName); err != nil {
+			return err
+		}
+		service.RunQuorumSetup(members, protocolName)
+		return nil
 	},
 }
 
@@ -40,13 +49,26 @@ var serveCmd = &cobra.Command{
 	Use:   "serve",
 	Short: "start the 3D election visualizer in the browser",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return web.Run(serveAddr, sim.Config{Members: members, TimeScale: serveSlowmo})
+		if err := checkProtocol(protocolName); err != nil {
+			return err
+		}
+		return web.Run(serveAddr, sim.Config{Members: members, TimeScale: serveSlowmo, Protocol: protocolName})
 	},
+}
+
+// checkProtocol returns an error that lists the valid names when the registry has no
+// protocol called name.
+func checkProtocol(name string) error {
+	if _, ok := registry.Lookup(name); !ok {
+		return fmt.Errorf("unknown protocol %q; valid protocols: %s", name, strings.Join(registry.Names(), ", "))
+	}
+	return nil
 }
 
 func InitCLI() *cobra.Command {
 
 	rootCmd.PersistentFlags().IntVarP(&members, "members", "m", 3, "Initial number of quorum members")
+	rootCmd.PersistentFlags().StringVar(&protocolName, "protocol", registry.Default, "Consensus protocol to run: "+strings.Join(registry.Names(), ", "))
 
 	serveCmd.Flags().StringVar(&serveAddr, "addr", ":8080", "Address to serve the visualizer on")
 	serveCmd.Flags().Float64Var(&serveSlowmo, "slowmo", 3, "Initial slow-motion factor, 1 to 20 (1 = real time)")

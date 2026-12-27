@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/Anthya1104/quorum-election-cli/internal/core"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol/registry"
 	"github.com/Anthya1104/quorum-election-cli/internal/sim"
 	"github.com/sirupsen/logrus"
 )
@@ -151,6 +152,8 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"timeScale":  s.session.TimeScale(),
 		"minMembers": sim.MinMembers,
 		"maxMembers": sim.MaxMembers,
+		"protocol":   s.session.Protocol(),
+		"protocols":  registry.Names(),
 	})
 }
 

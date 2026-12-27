@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Anthya1104/quorum-election-cli/internal/core"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol/registry"
 	"github.com/Anthya1104/quorum-election-cli/internal/sim"
 )
 
@@ -366,4 +368,63 @@ func TestHubDisconnectsFullSubscriber(t *testing.T) {
 	}
 	hub.Publish(core.Event{Type: core.EventStatus}) // Must not panic
 	hub.unsubscribe(ch)                             // Already removed: a no-op
+}
+
+func TestConfigProtocol(t *testing.T) {
+	srv := newTestServer(t)
+	resp, err := http.Get(srv.URL + "/api/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var cfg struct {
+		Protocol  string   `json:"protocol"`
+		Protocols []string `json:"protocols"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Protocol != "raft" || !slices.Equal(cfg.Protocols, registry.Names()) {
+		t.Errorf("config = %+v, want protocol raft and protocols %v", cfg, registry.Names())
+	}
+}
+
+// The quorum_started of the snapshot and the one a restart publishes both carry the
+// protocol on the wire.
+func TestEventStreamProtocol(t *testing.T) {
+	srv, session := newTestServerSession(t)
+	deadline := time.Now().Add(5 * time.Second)
+	for len(session.Snapshot()) != 3+2 {
+		if time.Now().After(deadline) {
+			t.Fatal("first quorum did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	events := streamEvents(t, srv)
+	timeout := time.After(10 * time.Second)
+	started := func(what string, members int) {
+		t.Helper()
+		for {
+			select {
+			case e, ok := <-events:
+				if !ok {
+					t.Fatalf("stream ended before the %s quorum_started", what)
+				}
+				if e.Type != core.EventQuorumStarted || e.Members != members {
+					continue
+				}
+				if e.Protocol != "raft" {
+					t.Errorf("%s quorum_started has protocol %q, want raft", what, e.Protocol)
+				}
+				return
+			case <-timeout:
+				t.Fatalf("no %s quorum_started", what)
+			}
+		}
+	}
+	started("snapshot", 3)
+	if got := post(t, srv, "/api/restart", `{"members": 5}`); got != http.StatusNoContent {
+		t.Fatalf("POST /api/restart = %d", got)
+	}
+	started("live", 5)
 }

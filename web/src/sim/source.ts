@@ -20,6 +20,8 @@ export interface SimSource {
 export interface SourceOptions {
   members: number;
   timeScale: number;
+  /** A protocol name the Go registry knows; Raft runs without it. */
+  protocol?: string;
 }
 
 /** Streams events from `quorum serve` over Server-Sent Events. EventSource reconnects on its own. */
