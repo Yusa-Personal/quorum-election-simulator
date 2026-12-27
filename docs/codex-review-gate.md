@@ -86,8 +86,8 @@ On `merge_group`, GitHub runs the workflow file from the group commit, not from
 main. The script is checked out from main only while the queued PRs leave this
 workflow file unchanged: a queued PR that edits it runs its edited version, with
 `statuses: write`, for its own group and every group behind it. The defence is
-procedural, not technical: changes under `.github/` are merged by the owner,
-and the night runner never authors them.
+procedural, not technical: an agent changes `.github/` only when the owner asks
+for it ([AGENTS.md](../AGENTS.md)), and the night runner never does.
 
 The privileged workflow always checks out main, never PR code, installs no
 project dependencies and uses only read permissions plus `statuses: write`.
