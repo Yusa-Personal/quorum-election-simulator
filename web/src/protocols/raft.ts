@@ -1,4 +1,4 @@
-import type { FeedLine, ProtocolView, Stat } from "./types";
+import type { FeedLine, PacketStyleId, ProtocolView, RolePose, Stat } from "./types";
 
 /** Raft leader election. */
 export const raft: ProtocolView = {
@@ -55,6 +55,32 @@ export const raft: ProtocolView = {
         return { key: "log.quorumEnded", params: {}, tone: "bad" };
       default:
         return null;
+    }
+  },
+
+  packetStyle(kind, granted): PacketStyleId {
+    switch (kind) {
+      case "request_vote":
+        return "letter";
+      case "vote_reply":
+        return granted ? "heart" : "pebble";
+      case "heartbeat":
+        return "dot";
+      case "heartbeat_reply":
+        return "small-dot";
+      default:
+        return "neutral";
+    }
+  },
+
+  pose(role): RolePose {
+    switch (role) {
+      case "Leader":
+        return { pose: "leader", labelKey: "raft.role.leader" };
+      case "Candidate":
+        return { pose: "candidate", labelKey: "raft.role.candidate" };
+      case "Follower":
+        return { pose: "follower", labelKey: "raft.role.follower" };
     }
   },
 

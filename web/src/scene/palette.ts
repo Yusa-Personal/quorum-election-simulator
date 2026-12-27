@@ -20,5 +20,6 @@ export const palette = {
   voteNo: "#bdb7c6",
   heartbeat: "#9ccfc0",
   heartbeatReply: "#c6e4da",
+  neutral: "#cbbfae",
   sparkle: "#f2d69a",
 } as const;

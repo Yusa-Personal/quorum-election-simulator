@@ -1,5 +1,5 @@
 import type { MessageKey, MessageParams } from "../i18n/index";
-import type { SimEvent } from "../sim/events";
+import type { Role, SimEvent } from "../sim/events";
 import type { ClusterState } from "../sim/state";
 
 /** A dictionary entry and its parameters. The page resolves it, again after a change of language. */
@@ -37,6 +37,15 @@ export interface FeedLine {
   tone: "info" | "vote" | "good" | "bad";
 }
 
+/** What a message in flight looks like. */
+export type PacketStyleId = "letter" | "heart" | "pebble" | "dot" | "small-dot" | "neutral";
+
+/** How a live member shows its role: the pose of its cat and the label under its name. */
+export interface RolePose {
+  pose: "leader" | "candidate" | "follower";
+  labelKey: MessageKey;
+}
+
 /** What the page shows for one protocol. It holds dictionary keys, never resolved text. */
 export interface ProtocolView {
   id: string;
@@ -46,6 +55,9 @@ export interface ProtocolView {
   legend: readonly LegendEntry[];
   /** The feed line of an event, or null for an event that writes none. */
   feed(e: SimEvent): FeedLine | null;
+  /** The look of a message; neutral for a kind the protocol does not know. */
+  packetStyle(kind: string, granted: boolean): PacketStyleId;
+  pose(role: Role): RolePose;
   scenarios: {
     splitVote: {
       offered: boolean;

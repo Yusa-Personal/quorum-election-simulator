@@ -22,8 +22,17 @@ export interface MemberLook {
   sigilInk: number;
 }
 
+/** What a live member shows: its pose and the dictionary key of its label. */
+export interface MemberPose {
+  pose: "leader" | "candidate" | "follower";
+  labelKey: MessageKey;
+}
+/** What any member shows, stopped or not. */
+export type ShownPose = MemberPose | { pose: "Down"; labelKey: MessageKey };
+/** What a stopped member shows, whatever its role was. */
+export const DOWN: ShownPose = { pose: "Down", labelKey: "role.down" };
+
 const TIMER_SEGMENTS = 72;
-const ROLE_LABEL: Record<string, MessageKey> = { Follower: "raft.role.follower", Candidate: "raft.role.candidate", Leader: "raft.role.leader" };
 
 /** Height of the name tag over the ear tips and their fur, or over the leader's lamp. */
 const LABEL_LIFT = 0.42;
@@ -167,7 +176,7 @@ export class Mochi {
   private countdown = 0;
   private hover = 0;
   private hovered = false;
-  private lastRole = "";
+  private lastPose = "";
   /** Whether the leader wears the built-in crown; themes with their own headwear turn it off. */
   crownEnabled = true;
 
@@ -251,17 +260,19 @@ export class Mochi {
     for (const s of [this.campaignSigil, this.leaderSigil]) s.dispose();
   }
 
-  update(dt: number, t: number, m: MemberState, now: number, camera: THREE.Vector3, noLeader: boolean) {
+  /** livePose is what the member shows while it is alive; a stopped one shows DOWN. */
+  update(dt: number, t: number, m: MemberState, livePose: MemberPose, now: number, camera: THREE.Vector3, noLeader: boolean) {
     const alive = m.alive;
-    const role = alive ? m.role : "Down";
-    if (role !== this.lastRole) {
-      // A role change pops: a quick stretch with the top leading.
-      if (this.lastRole) {
+    const shown: ShownPose = alive ? livePose : DOWN;
+    const pose = shown.pose;
+    if (pose !== this.lastPose) {
+      // A change of pose pops: a quick stretch with the top leading.
+      if (this.lastPose) {
         this.qV -= 1.6 * SQUASH;
         this.lagV += 0.4 * SQUASH;
         this.tailV += 0.5;
       }
-      this.lastRole = role;
+      this.lastPose = pose;
     }
 
     const yaw = Math.atan2(camera.x - this.root.position.x, camera.z - this.root.position.z);
@@ -271,7 +282,7 @@ export class Mochi {
     this.hover = damp(this.hover, this.hovered && alive ? 1 : 0, 12, dt);
 
     // Candidates hop; stopped members slump a little; everyone breathes.
-    const hopping = alive && m.role === "Candidate";
+    const hopping = pose === "candidate";
     const n = Math.ceil(dt * 240);
     for (let i = 0; i < n; i++) this.step(dt / n, hopping);
     const q = THREE.MathUtils.clamp(this.q, -0.4, 0.5) + 0.012 * Math.sin(t * 1.8 + this.phase);
@@ -294,7 +305,7 @@ export class Mochi {
 
     // The crown and the lamp ride the deformed top of the head.
     const head = mochiDeform(this.crownRest, q, this.lag, cat.bodyH, tmp).y;
-    const leading = alive && m.role === "Leader";
+    const leading = pose === "leader";
     this.crownScale = damp(this.crownScale, leading && this.crownEnabled ? 1 : 0, 7, dt);
     this.crown.scale.setScalar(this.crownScale);
     this.crown.visible = this.crownScale > 0.01;
@@ -320,15 +331,15 @@ export class Mochi {
     cat.root.updateWorldMatrix(true, false);
     cat.u.uCatInv.value.copy(cat.root.matrixWorld).invert();
 
-    this.campaign = damp(this.campaign, alive && m.role === "Candidate" ? 1 : 0, 6, dt);
+    this.campaign = damp(this.campaign, pose === "candidate" ? 1 : 0, 6, dt);
     this.campaignSigil.opacity = this.campaign * (0.75 + Math.sin(t * 3) * 0.15);
     this.campaignSigil.spin(t, 3);
     this.leading = damp(this.leading, leading ? 1 : 0, 3, dt);
     this.leaderSigil.opacity = this.leading * 0.9;
     this.leaderSigil.spin(t, 1);
 
-    this.updateTimer(dt, m, now, alive, noLeader);
-    this.updateLabel(m);
+    this.updateTimer(dt, m, now, pose === "follower", noLeader);
+    this.updateLabel(m, shown);
   }
 
   /** One substep of the fur spike's bounce: hop cycle, squash spring, top lag and tail. */
@@ -375,13 +386,13 @@ export class Mochi {
     this.tailA += this.tailV * h;
   }
 
-  private updateTimer(dt: number, m: MemberState, now: number, alive: boolean, noLeader: boolean) {
+  private updateTimer(dt: number, m: MemberState, now: number, waiting: boolean, noLeader: boolean) {
     let fraction = 0;
-    if (alive && m.timerStart !== null && m.timerDurationMs > 0) {
+    if (m.alive && m.timerStart !== null && m.timerDurationMs > 0) {
       fraction = Math.max(0, 1 - (now - m.timerStart) / m.timerDurationMs);
     }
     // The countdown only means something while no leader is alive to reset it.
-    const show = alive && m.role === "Follower" && m.timerStart !== null && noLeader;
+    const show = waiting && m.timerStart !== null && noLeader;
     this.countdown = damp(this.countdown, show ? 1 : 0, 12, dt);
     const visible = this.countdown > 0.01;
     this.timerRing.visible = visible && fraction > 0;
@@ -392,14 +403,13 @@ export class Mochi {
     }
   }
 
-  private updateLabel(m: MemberState) {
-    const status = t(!m.alive ? "role.down" : ROLE_LABEL[m.role]);
+  private updateLabel(m: MemberState, shown: ShownPose) {
+    const status = t(shown.labelKey);
     // The language is part of the key, so the label reads its text again after a switch.
-    const key = `${getLang()}|${status}|${m.term}`;
+    const key = `${getLang()}|${shown.pose}|${status}|${m.term}`;
     if (key === this.labelKey) return;
     this.labelKey = key;
-    const cls = !m.alive ? "down" : m.role.toLowerCase();
-    this.label.className = `member-label ${cls}`;
+    this.label.className = `member-label ${shown.pose.toLowerCase()}`;
     this.label.innerHTML = `<span class="member-name">${m.id}</span><span class="member-role">${status}</span>`;
     this.label.title = t("member.title", { id: m.id, term: m.term });
   }
