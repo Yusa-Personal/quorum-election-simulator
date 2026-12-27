@@ -26,28 +26,6 @@ The summary adapter uses the observed `codex-review-state:v1` HTML marker.
 This is not a guaranteed stable API. Format changes require updating the
 adapter and fixtures. No findings and no summary are different states.
 
-## Activation (one-time, after merging this implementation)
-
-1. Keep the existing required `check` rule. Do not require the gate before the
-   workflow is available on main, or the bootstrap PR cannot merge.
-2. On a small open PR, wait for native review and run **Update Codex Review Gate**
-   from Actions on **main**, entering its PR number. This seeds the new status
-   for an already-reviewed PR without triggering another model review.
-3. In Settings > Rules > Rulesets > main > Require status checks to pass,
-   add **Codex Review Gate**, selecting GitHub Actions as the expected source
-   when offered. Preserve `check` and no bypass actors.
-   Require the emitted commit status, NOT the job named **Update review status**.
-4. Verify that a new head SHA is blocked until both required checks pass. Confirm
-   a bot summary update automatically refreshes the gate. If pull_request_target
-   events are blocked by repository Actions policy, enable this trusted workflow's
-   event or use manual dispatch to diagnose; missing status must remain blocking.
-5. Enable a merge queue for main only after the merge-group support of this
-   gate is on main. Until then the script on main throws on `merge_group` and
-   posts no status, so every group fails only at the queue's timeout.
-
-Before activation the code alone does not enforce merges. This document does
-not assert that the repository ruleset has already been changed.
-
 ## Events, permissions and recovery
 
 PR open/synchronize/reopen/ready events initialize the status. Bot issue-comment
@@ -150,11 +128,6 @@ and ruleset behavior must additionally be verified after merging and activation;
 a test fixture is not evidence that branch protection is enabled.
 
 ## Auto-merge
-
-After activation, with auto-merge allowed in the repository settings and
-`check` and `Codex Review Gate` both required, a pull request with auto-merge
-enabled merges once CI passes and Codex has reviewed its head commit with no
-blocking finding.
 
 Do not enable auto-merge on a pull request that changes the gate itself. Its
 `Codex Review Gate` status on its head is produced by the copy on `main`, so a
