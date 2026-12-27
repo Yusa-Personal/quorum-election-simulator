@@ -202,3 +202,71 @@ func TestDescribeMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitVoteScenario(t *testing.T) {
+	follower := func(id, term int) protocol.Status {
+		return protocol.Status{ID: id, Role: "Follower", Term: term, LeaderID: -1}
+	}
+	with := func(s protocol.Status, change func(*protocol.Status)) protocol.Status {
+		change(&s)
+		return s
+	}
+	pair := func(a, b int) []protocol.Firing {
+		return []protocol.Firing{{Member: a, Timer: "election"}, {Member: b, Timer: "election"}}
+	}
+	tests := []struct {
+		name     string
+		statuses []protocol.Status
+		draws    []int // What intn returns, in order
+		want     []protocol.Firing
+		wantLog  string
+	}{
+		{"no members", nil, nil, nil, ""},
+		{"one member", []protocol.Status{follower(0, 1)}, nil, nil, ""},
+		{"no shared term", []protocol.Status{follower(0, 1), follower(1, 2)}, nil, nil, ""},
+		{"first two", []protocol.Status{follower(0, 0), follower(1, 0), follower(2, 0)}, []int{0, 0},
+			pair(0, 1), "Split vote: members 0 and 1 time out together at term 0"},
+		{"lower ID first", []protocol.Status{follower(0, 0), follower(1, 0), follower(2, 0)}, []int{2, 0},
+			pair(0, 2), "Split vote: members 0 and 2 time out together at term 0"},
+		{"highest shared term", []protocol.Status{follower(0, 1), follower(1, 1), follower(3, 4), follower(5, 4), follower(6, 7)}, []int{1, 0},
+			pair(3, 5), "Split vote: members 3 and 5 time out together at term 4"},
+		{"a candidate is eligible", []protocol.Status{
+			with(follower(0, 1), func(s *protocol.Status) { s.Role = "Candidate" }), follower(1, 1),
+		}, []int{0, 0}, pair(0, 1), "Split vote: members 0 and 1 time out together at term 1"},
+		{"leader left out", []protocol.Status{
+			with(follower(0, 1), func(s *protocol.Status) { s.Role = "Leader" }), follower(1, 1),
+		}, nil, nil, ""},
+		{"halted left out", []protocol.Status{
+			with(follower(0, 1), func(s *protocol.Status) { s.Halted = true }), follower(1, 1),
+		}, nil, nil, ""},
+		{"failure limit reached", []protocol.Status{
+			with(follower(0, 1), func(s *protocol.Status) { s.Failures = MaxElectionFailures }), follower(1, 1),
+		}, nil, nil, ""},
+		{"one below the failure limit", []protocol.Status{
+			with(follower(0, 1), func(s *protocol.Status) { s.Failures = MaxElectionFailures - 1 }), follower(1, 1),
+		}, []int{0, 0}, pair(0, 1), "Split vote: members 0 and 1 time out together at term 1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			draws := tt.draws
+			intn := func(n int) int {
+				if len(draws) == 0 {
+					t.Fatalf("unexpected intn(%d)", n)
+				}
+				d := draws[0]
+				draws = draws[1:]
+				if d >= n {
+					t.Fatalf("intn(%d), but the test draws %d", n, d)
+				}
+				return d
+			}
+			got, line := Protocol().Scenarios["split-vote"](tt.statuses, intn)
+			if !reflect.DeepEqual(got, tt.want) || line != tt.wantLog {
+				t.Errorf("split-vote = %+v, %q; want %+v, %q", got, line, tt.want, tt.wantLog)
+			}
+			if len(draws) != 0 {
+				t.Errorf("draws left over: %v", draws)
+			}
+		})
+	}
+}
