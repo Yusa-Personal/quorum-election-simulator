@@ -13,6 +13,7 @@
     "scripts/codex-review-gate.mjs",
     "scripts/codex-review-gate.test.mjs",
     "scripts/refusal-hook.test.mjs",
+    "scripts/no-local-paths.test.mjs",
     "docs/codex-review-gate.md",
     "docs/night-runner.md",
     "docs/decisions.md",
