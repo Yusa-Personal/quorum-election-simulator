@@ -240,7 +240,7 @@ The full check is the `check` job of `.github/workflows/ci.yml` on `main`; if
 this list and the workflow ever differ, the workflow is the authority. From the
 repository root:
 
-1. `gofmt -l cmd internal` prints nothing.
+1. `gofmt -l .` prints nothing.
 2. `node --test scripts/*.test.mjs`
 3. `go vet ./...`
 4. `GOOS=js GOARCH=wasm go vet ./cmd/wasm`
@@ -590,17 +590,13 @@ For the owner only, see [task settings and prompt](decisions.md#scheduled-task-s
 
 ## 9. Rollout
 
-A step is enabled by a pull request, merged by the owner, that changes its
-status cell. A run reads the cell from `main`; a cell that does not begin with
-**Enabled** means the step is off.
+One step is left as a switch, R3. The owner turns it on or off by merging a
+pull request that changes its status cell. A run reads the cell from `main`; a
+cell that does not begin with **Enabled** means the step is off.
 
-A run cannot tell a manual start from a scheduled one, so it does not try to:
-it works whenever R1 is **Enabled**. Keeping the task's schedule disabled until
-R2 is the owner's job, not a check the run makes.
+A run works whenever it is started, by the schedule or by hand. To stop the
+runs, the owner pauses the task's schedule.
 
 | Step | What it turns on | Status |
 | --- | --- | --- |
-| R0 | This file, the decisions and the `AGENTS.md` section are on `main` | Enabled |
-| R1 | The task exists with its schedule disabled; one supervised manual run with a small item | Enabled (2026-11-15, pull request #23) |
-| R2 | The schedule | Enabled |
 | R3 | Section 6: tending and handing over to the merge queue | Enabled |
