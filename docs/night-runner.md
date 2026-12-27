@@ -504,7 +504,7 @@ merge queue. Both are the owner's (decision 2026-11-15 "Night runner").
 <added by later runs under section 6; empty when the pull request opens>
 
 ## Run
-Base <sha>, tip <sha>, started and ended (UTC), trigger (schedule or manual)
+Base <sha>, tip <sha>, started and ended (UTC)
 ```
 
 The merge queue writes the title and this body as the commit message on
