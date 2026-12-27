@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Anthya1104/quorum-election-cli/internal/core/raft"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol"
 )
 
 type recordingObserver struct {
@@ -190,5 +191,33 @@ func TestStopBeforeRunPublishesNoLiveStatus(t *testing.T) {
 
 	if e, ok := rec.find(func(e Event) bool { return e.Type != EventStopped }); ok {
 		t.Fatalf("stopped member published %+v after its stopped event", e)
+	}
+}
+
+// quorum_started names the protocol the cluster was given, and none when it runs the
+// default because none was chosen.
+func TestQuorumStartedProtocol(t *testing.T) {
+	stub := stubProtocol(protocol.TimerSpec{Name: "tick", MinMs: 1000, MaxMs: 1000})
+	stub.Name = "stub"
+	cases := []struct {
+		name  string
+		proto *protocol.Protocol
+		want  string
+	}{
+		{"none", nil, ""},
+		{"raft", raft.Protocol(), "raft"},
+		{"another protocol", stub, "stub"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			obs := &recordingObserver{}
+			q := NewQuorumWithOptions(2, NewMockTimer(time.Now()), Options{Observer: obs, Protocol: c.proto})
+			q.Start()
+			defer q.Stop()
+			started := obs.matching(0, isEventType(EventQuorumStarted))
+			if len(started) != 1 || started[0].Protocol != c.want {
+				t.Errorf("quorum_started events = %+v, want one with protocol %q", started, c.want)
+			}
+		})
 	}
 }

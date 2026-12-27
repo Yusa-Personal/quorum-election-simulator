@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/Anthya1104/quorum-election-cli/internal/core"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol/registry"
 )
 
 const (
@@ -40,12 +42,17 @@ type Config struct {
 	// TimeScale is the initial chosen factor: 3 means elections run three times slower.
 	// It is clamped to 1-20; NaN is treated as 1.
 	TimeScale float64
+	// Protocol is the registry name of the protocol to run; empty means registry.Default.
+	// An unknown name also runs the default, so a caller that wants to refuse or report
+	// one checks it with registry.Lookup first.
+	Protocol string
 }
 
 // Session keeps one quorum running and starts a fresh one when it ends or on request.
 type Session struct {
-	sink  func(core.Event)
-	clock *Clock // Every timer, message delivery and restart delay of the session
+	sink     func(core.Event)
+	clock    *Clock             // Every timer, message delivery and restart delay of the session
+	protocol *protocol.Protocol // What every cluster of the session runs; never written after New
 
 	// mu guards the fields below. It is never held while a quorum or member lock is
 	// acquired; the observer runs under a member lock and may take it.
@@ -74,9 +81,14 @@ func New(cfg Config, sink func(core.Event)) *Session {
 	clock := NewClock(scale)
 	window := clock.NewTimer(electionSlowWindow)
 	window.Stop() // Pending only while a window is open
+	proto, ok := registry.Lookup(cfg.Protocol)
+	if !ok {
+		proto, _ = registry.Lookup(registry.Default)
+	}
 	return &Session{
 		sink:     sink,
 		clock:    clock,
+		protocol: proto,
 		scale:    scale,
 		autoSlow: true,
 		window:   window,
@@ -105,6 +117,11 @@ func (s *Session) TimeScale() float64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.scale
+}
+
+// Protocol reports the name of the protocol the session runs.
+func (s *Session) Protocol() string {
+	return s.protocol.Name
 }
 
 // Pause stops simulated time. While running it emits a clock event, also when the
@@ -238,7 +255,8 @@ func (s *Session) run() {
 					s.openWindow()
 				}
 			}),
-			Latency: s.latency,
+			Latency:  s.latency,
+			Protocol: s.protocol,
 		})
 		s.quorum = q
 		s.mu.Unlock()
@@ -343,7 +361,7 @@ func (s *Session) Snapshot() []core.Event {
 	if q == nil {
 		return []core.Event{clock}
 	}
-	out := append([]core.Event{{Type: core.EventQuorumStarted, Members: q.Size()}}, q.Snapshot()...)
+	out := append([]core.Event{{Type: core.EventQuorumStarted, Members: q.Size(), Protocol: s.protocol.Name}}, q.Snapshot()...)
 	return append(out, clock)
 }
 

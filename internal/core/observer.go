@@ -53,6 +53,10 @@ type Event struct {
 	DurationMs int64 `json:"durationMs"`
 	Members    int   `json:"members"` // EventQuorumStarted
 
+	// Protocol names the protocol the cluster was given, for EventQuorumStarted. It is
+	// empty when none was chosen (Options.Protocol is nil).
+	Protocol string `json:"protocol,omitempty"`
+
 	Paused    bool    `json:"paused"`    // EventClock
 	TimeScale float64 `json:"timeScale"` // EventClock: the chosen factor
 	Factor    float64 `json:"factor"`    // EventClock: the effective factor the clock runs at

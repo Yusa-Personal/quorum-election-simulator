@@ -3,7 +3,7 @@
 // Command wasm runs the election simulation inside a browser, so the visualizer can be
 // hosted as a static site. It exposes globalThis.quorumSim to JavaScript:
 //
-//	quorumSim.start({members, timeScale}, onEvent) // onEvent receives one JSON string per event
+//	quorumSim.start({members, timeScale, protocol}, onEvent) // onEvent receives one JSON string per event
 //	quorumSim.kill(id)
 //	quorumSim.restart(members)                     // 0 keeps the current size
 //	quorumSim.pause()
@@ -12,14 +12,19 @@
 //	quorumSim.setAutoSlow(enabled)                 // Automatic slow motion during elections
 //	quorumSim.splitVote()                          // Two members time out together
 //
+// protocol is optional: a name from internal/protocol/registry. Without it Raft runs; an
+// unknown name also runs Raft, after one console warning.
+//
 // Every call except start does nothing before start.
 package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"syscall/js"
 
 	"github.com/Anthya1104/quorum-election-cli/internal/core"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol/registry"
 	"github.com/Anthya1104/quorum-election-cli/internal/sim"
 	"github.com/sirupsen/logrus"
 )
@@ -42,6 +47,13 @@ func main() {
 			}
 			if v := opts.Get("timeScale"); v.Type() == js.TypeNumber {
 				cfg.TimeScale = v.Float()
+			}
+			if v := opts.Get("protocol"); v.Type() == js.TypeString {
+				cfg.Protocol = v.String()
+				if _, ok := registry.Lookup(cfg.Protocol); !ok {
+					js.Global().Get("console").Call("warn", fmt.Sprintf("quorumSim: unknown protocol %q, running %s", cfg.Protocol, registry.Default))
+					cfg.Protocol = registry.Default
+				}
 			}
 			session = sim.New(cfg, func(e core.Event) {
 				data, err := json.Marshal(e)

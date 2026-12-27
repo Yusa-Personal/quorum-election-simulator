@@ -46,4 +46,6 @@ export interface SimEvent {
   factor: number;
   /** "clock": whether automatic slow motion during elections is on. */
   autoSlow: boolean;
+  /** "quorum_started": the name of the protocol the cluster runs. */
+  protocol?: string;
 }

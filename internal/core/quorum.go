@@ -124,6 +124,7 @@ type Quorum struct {
 
 	notifier   QuorumEventNotifier
 	observer   Observer
+	protocol   string                       // Name of Options.Protocol; empty when it was nil
 	scenarios  map[string]protocol.Scenario // The protocol's scenarios; never written
 	internalWg sync.WaitGroup
 
@@ -142,14 +143,17 @@ type Options struct {
 	// Latency, if set, delays each message by the duration it returns, measured in
 	// the timer's time. It must be safe for concurrent use.
 	Latency func() time.Duration
-	// Protocol is the protocol every member runs; nil means raft.Protocol().
+	// Protocol is the protocol every member runs, and EventQuorumStarted carries its name;
+	// nil means raft.Protocol(), and the event then names no protocol.
 	Protocol *protocol.Protocol
 }
 
 func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
-	proto := opts.Protocol
+	proto, chosen := opts.Protocol, ""
 	if proto == nil {
 		proto = defaultProtocol()
+	} else {
+		chosen = proto.Name
 	}
 	checkTimerSpecs(proto.Timers)
 	childCtx, cancel := context.WithCancel(context.Background())
@@ -168,6 +172,7 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 		cancel:          cancel,
 		notifier:        notifier,
 		observer:        observer,
+		protocol:        chosen,
 		scenarios:       proto.Scenarios,
 		internalWg:      sync.WaitGroup{},
 		quorumEndedOnce: sync.Once{},
@@ -199,7 +204,7 @@ func (q *Quorum) Start() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	logrus.Infof("Starting quorum with %d members", len(q.members))
-	q.observer.OnEvent(Event{Type: EventQuorumStarted, Members: len(q.members)})
+	q.observer.OnEvent(Event{Type: EventQuorumStarted, Members: len(q.members), Protocol: q.protocol})
 
 	// Start all members
 	for _, m := range q.members {
