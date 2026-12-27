@@ -90,8 +90,9 @@ export class PacketSystem {
   }
 
   /**
-   * Launches a message that left at startMs, in the neutral style if styleId has none; it lands durationMs later, the delay the
-   * simulation applies to it. Both are on the time base later passed to update.
+   * Launches a message that left at startMs; it lands durationMs later, the delay the
+   * simulation applies to it. Both are on the time base later passed to update. An id
+   * without a style is drawn in the neutral one.
    */
   spawn(
     styleId: PacketStyle,
