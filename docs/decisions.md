@@ -3,6 +3,25 @@
 Dated decisions for this repository, newest first. To change a decision,
 add an entry naming the one it replaces. Keep earlier entries intact.
 
+## 2026-12-27 - Finished rollout steps leave the night runner procedure
+
+Owner decision. Steps R0 to R2 in section 9 of
+[night-runner.md](night-runner.md) were finished in November, so the section no
+longer lists them, and a run no longer checks R1 before it works. The owner
+stops the runs by pausing the task's schedule. R3 stays, with its cell: it
+turns tending off without stopping the runs, and the task prompt names it.
+
+## 2026-12-27 - The morning desk only reports
+
+The morning desk of the owner's harness no longer acts on what the owner
+answers: it writes its brief and makes no write to this repository. This
+replaces what the entries of 2026-11-19 "Morning desk session" and 2026-11-20
+"Morning desk runs in a standing window session" allow after the owner's own
+message: merges, drafts of queue items and pull requests. Where later entries
+refer to those permissions, the same holds. Merges and queue changes that the
+owner asks for in an interactive session follow [AGENTS.md](../AGENTS.md) as
+before.
+
 ## 2026-12-27 - The night runner withholds content that names a local account
 
 Owner decision. When `scripts/no-local-paths.test.mjs` fails on an item's tip,
@@ -595,7 +614,7 @@ The owner uses these settings to configure the task. Runs follow
 | --- | --- |
 | Repository | `Yusa-Personal/quorum-election-simulator` only |
 | Prompt | Appendix A, verbatim |
-| Schedule | Disabled through R1. From R2, a cron the owner sets, hourly at most, placed away from the owner's other nightly tasks |
+| Schedule | A cron the owner sets, hourly at most, placed away from the owner's other nightly tasks |
 | Connectors | None. Remove the defaults when creating the task |
 | Secrets | None. Deployment credentials live in a GitHub environment limited to `main` and are never available to a run |
 | Enforcement | The prompt, `docs/night-runner.md` and the agent-pipeline-kit enforce the limits. `tend` and `pick` decide what a run acts on, and the kit's `merge` evaluates a pull request and hands it to the merge queue in one process. The `main` ruleset requires the merge queue, so GitHub refuses a direct merge. Where `AGENT_GATE_HOOK` is set in the run's environment, the repository hook refuses a merge made any other way, a forced push and a push to `main`. Branch rules cannot stop a session that acts with the owner's access (decision 2026-11-15 "Night runner") |
