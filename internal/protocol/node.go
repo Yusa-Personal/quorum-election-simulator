@@ -88,10 +88,25 @@ type MessageInfo struct {
 	Granted bool
 }
 
+// Firing is one timer that a Scenario makes fire at once. Member is the member's ID
+// (Status.ID) and must be one of the statuses the scenario received.
+type Firing struct {
+	Member int
+	Timer  TimerName
+}
+
+// Scenario picks timers to fire together. statuses holds the members that are alive and
+// have started, in ascending ID order; intn returns a random int in [0, n). The runtime
+// logs the returned string at Info and then applies the firings in order. With no firings
+// it does nothing and logs nothing.
+type Scenario func(statuses []Status, intn func(int) int) ([]Firing, string)
+
 // Protocol describes one consensus protocol to the runtime.
 type Protocol struct {
 	Name            string
 	Timers          []TimerSpec
 	NewNode         func(id int, members []int) Node
 	DescribeMessage func(Message) MessageInfo
+	// Scenarios holds the situations a user can force, by name; nil means none.
+	Scenarios map[string]Scenario
 }

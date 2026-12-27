@@ -124,6 +124,7 @@ type Quorum struct {
 
 	notifier   QuorumEventNotifier
 	observer   Observer
+	scenarios  map[string]protocol.Scenario // The protocol's scenarios; never written
 	internalWg sync.WaitGroup
 
 	quorumEndedOnce sync.Once
@@ -167,6 +168,7 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 		cancel:          cancel,
 		notifier:        notifier,
 		observer:        observer,
+		scenarios:       proto.Scenarios,
 		internalWg:      sync.WaitGroup{},
 		quorumEndedOnce: sync.Once{},
 	}
@@ -268,15 +270,26 @@ func (q *Quorum) Snapshot() []Event {
 	return events
 }
 
-// SplitVote makes two members time out together, so both become candidates for the same
-// term and race for votes. It picks two eligible members (alive, running, not halted, not
-// leader, below raft.MaxElectionFailures) that share a term, the highest such term, and
-// applies an ordinary election timeout to the lower ID, then to the higher ID. Every member
-// stays locked from the eligibility check to the second timeout, so either both start an
-// election or nothing changes, both start the same term, and no event is handled between
-// the two. It returns false, having changed nothing, when no such pair exists.
-// It works only for a quorum that runs Raft.
+// SplitVote runs the protocol's "split-vote" scenario, which makes two members time out
+// together. It returns false, having changed nothing, when the protocol has no such
+// scenario or the scenario finds no suitable pair.
 func (q *Quorum) SplitVote() bool {
+	return q.RunScenario("split-vote")
+}
+
+// RunScenario runs the protocol's named scenario: the scenario picks timers from the
+// statuses of the members that are alive and have started, and each picked timer fires at
+// once, in the order given. Every member stays locked from reading the statuses to the
+// last firing, so either every firing is applied to the state the scenario saw or nothing
+// changes, and no other event is handled between two firings. It returns false, having
+// changed nothing, when the protocol has no scenario of that name or the scenario returns
+// no firings.
+func (q *Quorum) RunScenario(name string) bool {
+	scenario := q.scenarios[name]
+	if scenario == nil {
+		return false
+	}
+
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
@@ -296,39 +309,24 @@ func (q *Quorum) SplitVote() bool {
 		}
 	}()
 
-	byTerm := make(map[int][]*Member)
+	statuses := make([]protocol.Status, 0, len(ids))
 	for _, id := range ids {
 		m := q.members[id]
-		// Node state is read directly: Status and Stop take m.mu themselves.
-		s := m.node.Status()
-		if m.ctx.Err() != nil || !m.started || s.Halted || s.Role == raft.Leader.String() || s.Failures >= raft.MaxElectionFailures {
+		if m.ctx.Err() != nil || !m.started {
 			continue
 		}
-		byTerm[s.Term] = append(byTerm[s.Term], m)
-	}
-	term := -1
-	for t, ms := range byTerm {
-		if len(ms) >= 2 && t > term {
-			term = t
-		}
-	}
-	if term < 0 {
-		return false
+		// Node state is read directly: Status and Stop take m.mu themselves.
+		statuses = append(statuses, m.node.Status())
 	}
 
-	// Members were appended in ascending ID order, so a < b keeps the lower ID first.
-	pool := byTerm[term]
-	a := rand.Intn(len(pool))
-	b := rand.Intn(len(pool) - 1)
-	if b >= a {
-		b++
+	firings, line := scenario(statuses, rand.Intn)
+	if len(firings) == 0 {
+		return false
 	}
-	if a > b {
-		a, b = b, a
-	}
-	logrus.Infof("Split vote: members %d and %d time out together at term %d", pool[a].ID, pool[b].ID, term)
-	for _, m := range []*Member{pool[a], pool[b]} {
-		m.handleLocked(func() []protocol.Output { return m.node.OnTimer(raft.TimerElection) })
+	logrus.Info(line)
+	for _, f := range firings {
+		m := q.members[f.Member]
+		m.handleLocked(func() []protocol.Output { return m.node.OnTimer(f.Timer) })
 	}
 	return true
 }

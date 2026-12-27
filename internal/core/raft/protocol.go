@@ -45,7 +45,46 @@ func Protocol() *protocol.Protocol {
 			return &protocolNode{node: NewNode(id, members)}
 		},
 		DescribeMessage: describeMessage,
+		Scenarios:       map[string]protocol.Scenario{"split-vote": splitVote},
 	}
+}
+
+// splitVote makes two members time out together, so both become candidates for the same
+// term. It picks two eligible members (not halted, not leader, below MaxElectionFailures)
+// that share a term, the highest such term, and fires the election timer of the lower ID,
+// then of the higher ID. It returns no firings when no such pair exists.
+func splitVote(statuses []protocol.Status, intn func(int) int) ([]protocol.Firing, string) {
+	byTerm := make(map[int][]int)
+	for _, s := range statuses {
+		if s.Halted || s.Role == Leader.String() || s.Failures >= MaxElectionFailures {
+			continue
+		}
+		byTerm[s.Term] = append(byTerm[s.Term], s.ID)
+	}
+	term := -1
+	for t, ids := range byTerm {
+		if len(ids) >= 2 && t > term {
+			term = t
+		}
+	}
+	if term < 0 {
+		return nil, ""
+	}
+
+	// IDs were appended in ascending order, so a < b keeps the lower ID first.
+	pool := byTerm[term]
+	a := intn(len(pool))
+	b := intn(len(pool) - 1)
+	if b >= a {
+		b++
+	}
+	if a > b {
+		a, b = b, a
+	}
+	return []protocol.Firing{
+		{Member: pool[a], Timer: TimerElection},
+		{Member: pool[b], Timer: TimerElection},
+	}, fmt.Sprintf("Split vote: members %d and %d time out together at term %d", pool[a], pool[b], term)
 }
 
 // protocolNode adapts Node to protocol.Node.
