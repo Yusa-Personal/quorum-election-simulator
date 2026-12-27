@@ -259,7 +259,8 @@ one, the outcome is `failed`:
   this item's report
 - `docs/night-runner.md`, `docs/decisions.md`, `AGENTS.md`, `CLAUDE.md`
 - `scripts/codex-review-gate.mjs`, `scripts/codex-review-gate.test.mjs`,
-  `docs/codex-review-gate.md`, `scripts/refusal-hook.test.mjs`
+  `docs/codex-review-gate.md`, `scripts/refusal-hook.test.mjs`,
+  `scripts/no-local-paths.test.mjs`
 - any symbolic link or submodule
 
 **Owner level.** Allowed when the item requires it, listed in the pull request
@@ -291,7 +292,7 @@ must answer for a `blocked` item, and is empty otherwise.
 
 | Outcome | When | Title prefix |
 | --- | --- | --- |
-| `failed` | the full check fails on the tip, or a fail-level path is in the diff | `[FAILED] ` |
+| `failed` | the full check fails on the tip, a fail-level path is in the diff, or the content was withheld (below) | `[FAILED] ` |
 | `needs-decision` | the critic still has a blocking item after two rounds, the critic could not run, or the report says `blocked` | `[NEEDS-DECISION] ` |
 | `no-op` | the report says `no-op` | none |
 | `done` | everything else | none |
@@ -299,6 +300,17 @@ must answer for a `blocked` item, and is empty otherwise.
 First match wins. A prefixed pull request is the owner's: no run tends it. A
 run changes nothing on it except to remove a marker line where section 6 says
 so.
+
+**Withheld content.** A push to a public repository cannot be taken back. When
+`scripts/no-local-paths.test.mjs` fails on the tip or is in the diff, the run
+pushes none of the item's commits. It resets its local branch to the claim
+commit and commits only a new report there (section 4.3), with
+`result: blocked`. The report says that the content was withheld and why: the
+file, line and kind that the test printed, never the path, or that the item
+changed the test. That commit is now the tip, and step 7 of section 3 runs on
+it. The pull request body quotes nothing from the withheld commits, also not
+in the critic's items. If the test fails on this commit too, the run pushes
+nothing and stops, as after a claim in unknown state (section 1).
 
 ## 5. Critic review
 

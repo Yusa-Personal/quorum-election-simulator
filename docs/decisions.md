@@ -3,6 +3,25 @@
 Dated decisions for this repository, newest first. To change a decision,
 add an entry naming the one it replaces. Keep earlier entries intact.
 
+## 2026-12-27 - The night runner withholds content that names a local account
+
+Owner decision. When `scripts/no-local-paths.test.mjs` fails on an item's tip,
+or the item changes that test, the run pushes only a report that says so, not
+the item's commits ([night-runner.md](night-runner.md) section 4.4). Until now
+a failed check changed only the title of the pull request, and the content was
+pushed all the same. The rest of that section does not change.
+
+- **Why.** The repository is public, and reverting a commit does not take back
+  what was published. No document on `main` has such a path today; this is a
+  precaution.
+- **The test is the owner's.** It is now a fail-level path of section 4.2 and
+  in `hold_paths` of the manifest, so a run cannot loosen it and no run merges
+  a change to it.
+- **What it does not cover.** A path that an earlier commit of the item had and
+  the tip no longer has, files other than Markdown, commit messages, and the
+  text of pull requests and comments. The run follows this rule as it follows
+  the rest of the procedure; no hook refuses the push.
+
 ## 2026-12-24 - The night runner asks once more for a review without a result
 
 Owner decision. A native review can complete and leave its findings fields
