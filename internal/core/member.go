@@ -317,7 +317,7 @@ func (m *Member) notifyLocked(n protocol.Notify) {
 	}
 	logrus.StandardLogger().Log(level, n.Log)
 
-	e := Event{
+	m.observer.OnEvent(Event{
 		Type:      EventType(n.Event),
 		Member:    m.ID,
 		Peer:      n.Peer,
@@ -325,12 +325,7 @@ func (m *Member) notifyLocked(n protocol.Notify) {
 		Votes:     n.Votes,
 		Failures:  n.Failures,
 		Contacted: n.Contacted,
-	}
-	m.observer.OnEvent(e)
-	// Shim: QuorumEventNotifier predates Observer and still hears of a new leader here.
-	if e.Type == EventBecameLeader {
-		m.notifier.NotifyLeaderElected(m.ID)
-	}
+	})
 }
 
 // Status returns a copy of the node's state; safe to call from any goroutine.

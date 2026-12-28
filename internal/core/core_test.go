@@ -39,8 +39,8 @@ func TestRaftInitialization(t *testing.T) {
 
 func TestLeaderElection(t *testing.T) {
 	mockTimer := NewMockTimer(time.Now())
-	mockNotifier := NewMockNotifier()
-	q := NewQuorum(3, mockTimer, mockNotifier)
+	obs := &recordingObserver{}
+	q := NewQuorumWithOptions(3, mockTimer, Options{Observer: obs})
 
 	q.Start()
 	defer q.Stop()
@@ -79,9 +79,9 @@ func TestLeaderElection(t *testing.T) {
 		t.Errorf("Expected exactly 1 leader, got %d", leaderCount)
 	}
 
-	leaderID := waitForChannelReceive(t, mockNotifier.leaderElectedCh, time.Second, "Leader election notification")
+	leaderID := obs.waitCount(t, 0, 1, "became_leader events", isEventType(EventBecameLeader))[0].Member
 	if q.members[leaderID].Status().Role != raft.Leader.String() {
-		t.Errorf("Notifier reported member %d as leader, but it is %v", leaderID, q.members[leaderID].Status().Role)
+		t.Errorf("became_leader names member %d as leader, but it is %v", leaderID, q.members[leaderID].Status().Role)
 	}
 }
 
