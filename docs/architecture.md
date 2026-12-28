@@ -157,6 +157,7 @@ start, a message, a timer and a scenario's firing all take it.
 flowchart LR
     subgraph session["sim.Session"]
         ctl["Pause · Resume · SetTimeScale · SetAutoSlow"]
+        act["Kill · SplitVote"]
         clock["sim.Clock"]
         run["run loop"]
         obs["ObserverFunc"]
@@ -166,6 +167,7 @@ flowchart LR
         member["Member × N"]
     end
     ctl --> clock
+    act -- "KillMember, SplitVote" --> quorum
     run -- "NewQuorumWithOptions(clock, observer)" --> quorum
     quorum --> member
     clock -- "core.Timer: timer channels, AfterFunc" --> member
@@ -183,9 +185,10 @@ flowchart LR
   `core.NewRealTimer()` and the core tests pass `MockTimer`; `core` cannot tell
   them apart.
 - **A member reacts to time inside `core`.** It reads its own timer channels
-  and asks its `protocol.Node` what to do. Nothing outside `core` starts an
-  election: `Session.SplitVote` asks `core` to run the protocol's `split-vote`
-  scenario.
+  and asks its `protocol.Node` what to do. The one command that makes members
+  time out from outside is `Session.SplitVote`: it calls `Quorum.SplitVote`,
+  and `core` runs the protocol's `split-vote` scenario, which fires the timers
+  under the members' locks.
 - **Events go out one way, through `core.Observer`.** `core` calls `OnEvent`
   and reads nothing back. The session's `ObserverFunc` forwards each event to
   its sink and drops the events of a cluster it is replacing. Whoever creates
@@ -227,6 +230,9 @@ The simulation clock is described in [`sim-clock/`](https://github.com/Yusa-Pers
 
 ## Raft node roles
 
+This diagram applies to Raft only. Its rules are in
+`internal/core/raft/node.go`.
+
 ```mermaid
 stateDiagram-v2
     [*] --> Follower
@@ -245,7 +251,46 @@ stateDiagram-v2
 
 `Halted` is a flag (`raft.Status.Halted`), not a `raft.Role`: a halted node keeps its
 last role but ignores every event. A valid heartbeat or winning an election
-resets the failure count. The rules are in `internal/core/raft/node.go`.
+resets the failure count.
+
+## Bully node roles
+
+This diagram applies to Bully only. Its rules are in
+`internal/core/bully/bully.go`. Bully is not in the registry, so no run mode
+uses it yet.
+
+```mermaid
+stateDiagram-v2
+    state "Candidate, awaiting answer" as AwaitingAnswer
+    state "Candidate, awaiting coordinator" as AwaitingCoordinator
+
+    [*] --> Follower
+
+    Follower --> Follower: Coordinator or Heartbeat from a higher ID
+    Follower --> AwaitingAnswer: leader-timeout, or Election, Coordinator or Heartbeat from a lower ID
+    Follower --> Leader: leader-timeout, or Election, Coordinator or Heartbeat from a lower ID, when this member has the highest ID
+
+    AwaitingAnswer --> AwaitingCoordinator: Answer from a higher ID
+    AwaitingAnswer --> Leader: answer-wait
+    AwaitingAnswer --> Follower: Coordinator or Heartbeat from a higher ID
+
+    AwaitingCoordinator --> AwaitingAnswer: coordinator-wait
+    AwaitingCoordinator --> Follower: Coordinator or Heartbeat from a higher ID
+
+    Leader --> Follower: Coordinator or Heartbeat from a higher ID
+    Leader --> AwaitingAnswer: Coordinator or Heartbeat from a lower ID
+    Leader --> Leader: Coordinator or Heartbeat from a lower ID, when this member has the highest ID
+```
+
+`Leader` is the coordinator. The two waits are phases of the role `Candidate`:
+a member enters the first when it has sent `Election` to every higher ID, and
+the second when one of them answers. A member with no higher ID to ask becomes
+coordinator while it handles the event that started the election.
+
+An `Election` from a lower ID always gets an `Answer`. It starts an election
+only in a follower; a coordinator also replies with `Coordinator` and keeps its
+role, and a candidate goes on waiting. The `heartbeat` timer makes the
+coordinator send `Heartbeat` and changes no state. Bully never halts.
 
 ## Rules and what enforces them
 

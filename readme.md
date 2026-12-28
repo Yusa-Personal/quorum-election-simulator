@@ -167,7 +167,10 @@ flowchart TB
         WASM["cmd/wasm<br/>WebAssembly in the browser tab"]
         SIM["internal/sim: Session<br/>sim.Clock · pause · 1–20× · message latency"]
         CORE["internal/core: runtime<br/>Quorum · Member × N · timers · transport · Observer"]
-        RAFT["internal/core/raft: domain<br/>election state and rules, no I/O"]
+        REG["internal/protocol/registry<br/>selectable protocols by name: raft"]
+        RAFT["internal/core/raft: domain<br/>Raft election state and rules, no I/O"]
+        BULLY["internal/core/bully: domain<br/>Bully election, not in the registry"]
+        PROTO["internal/protocol: contract<br/>Node · Output · TimerSpec · Message"]
     end
     VIEW --> SRC
     SRC -->|"fetch and EventSource"| WEB
@@ -175,8 +178,14 @@ flowchart TB
     WEB --> SIM
     WASM --> SIM
     PLAY --> CORE
+    PLAY --> REG
     SIM --> CORE
-    CORE --> RAFT
+    SIM --> REG
+    REG --> RAFT
+    CORE -->|"default protocol"| RAFT
+    CORE --> PROTO
+    RAFT --> PROTO
+    BULLY --> PROTO
 ```
 
 Arrows point from each caller to what it uses. In `internal/core`, every state
@@ -186,10 +195,14 @@ forwards these events to `internal/web` or `cmd/wasm`, which deliver them to
 
 | Component | Responsibility |
 | --- | --- |
-| `raft.Node` | Owns role, term, votes, and election rules; returns ordered outputs without performing I/O. |
+| `protocol.Node` | The interface between a protocol and the runtime: takes the start, messages, and named timers, and returns ordered outputs. |
+| `protocol.Protocol` | Describes one protocol to the runtime: its name, timers, node constructor, message descriptions, and scenarios. |
+| `internal/protocol/registry` | Finds a protocol by name. Raft is the only entry and the default. |
+| `raft.Node` | Owns Raft's role, term, votes, and election rules; returns ordered outputs without performing I/O. An adapter in the same package makes it a `protocol.Node`. |
 | `raft.Cluster` | Computes the majority from the fixed membership size. |
-| `Quorum` | Creates, starts, and stops members, and signals when all have stopped. |
-| `Member` | Runs one event-loop goroutine, synchronizes access to its node, and executes the node's outputs. |
+| `bully.Node` | Implements the Bully election as a `protocol.Node`. It is not in the registry, so it cannot be selected. |
+| `Quorum` | Creates, starts, and stops members, runs a protocol's scenarios, and signals when all members have stopped. |
+| `Member` | Runs one event-loop goroutine, synchronizes access to its `protocol.Node`, and executes the node's outputs: sends messages, sets and cancels timers, reports events, and halts. |
 | `Timer`, `Networker`, `Observer` | Boundaries for timing, message delivery, and the event stream. |
 | `sim.Session` | Manages a running cluster for the visualizer: handles kill, restart, pause, slow motion, and message delay, and starts a fresh cluster after all members halt. |
 | `sim.Clock` | Single simulation clock shared by every timer and message delay in a session, so pausing or changing the slow-motion factor applies to all of them at once. |
@@ -203,23 +216,36 @@ active member processes each event while holding its mutex:
 
 ```mermaid
 sequenceDiagram
-    participant E as Inbox / timer
+    participant T as Election timer
     participant M as Member (runtime)
-    participant N as raft.Node (domain)
+    participant P as protocol.Node (Raft adapter)
+    participant R as raft.Node (domain)
     participant IO as Transport / timers / observer
-    E->>M: Message or timer event
-    M->>M: Lock state and check whether stopped
-    M->>N: OnMessage / OnElectionTimeout / other event
-    N->>N: Apply election rules and update state
-    N-->>M: Ordered outputs (Send, ResetElectionTimer, ...)
-    M->>IO: Execute requested effects in order
+    T->>M: Timer fires
+    M->>M: Lock state, drop the fire if stopped or stale
+    M->>P: OnTimer("election")
+    P->>R: OnElectionTimeout()
+    R->>R: Apply election rules and update state
+    R-->>P: StartedElection, ResetElectionTimer, Send per peer
+    P-->>M: Notify, SetTimer, Send per peer
+    M->>IO: Notify: log, report election_started
+    M->>IO: SetTimer: arm the timer, report election_timer
+    M->>IO: Send: SendTo for each vote request
+    M->>P: Status()
+    P-->>M: Changed status
+    M->>IO: Report status
     M->>M: Unlock state
 ```
 
-For example, an election timeout can return `StartedElection`,
-`ResetElectionTimer`, and `Send` outputs. `Member` logs the transition, resets
-the timer, and sends the vote requests in that order. `raft.Node` itself has no
-goroutines, randomness, timers, logging, or I/O.
+The diagram follows the election timeout of a Raft member that is not the
+leader and has not reached the election failure limit. `raft.Node` returns
+`StartedElection`, `ResetElectionTimer`, and one `Send` per peer. The adapter
+in `internal/core/raft/protocol.go` translates them, in that order, into
+`Notify`, `SetTimer`, and `Send` outputs of `internal/protocol`. `Member` logs
+the election, arms the timer with a new random duration, and sends the vote
+requests in that order. A delivered message takes the same path through
+`OnMessage`. `raft.Node` itself has no goroutines, randomness, timers, logging,
+or I/O.
 
 ### The simulation clock
 
