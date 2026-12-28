@@ -109,6 +109,11 @@ otherwise. In-page controls, with their Traditional Chinese labels:
 The live site accepts the same settings via URL query parameters, such as
 `?members=7&slowmo=10`. Without them, it starts five members at `3×`.
 
+In builds from `main`, `serve` also accepts `--protocol`, the consensus protocol
+to run. `raft` is the default and the only accepted value; any other is an error
+that lists the valid names. v0.4.0 does not have this flag, and the live site
+has no parameter for it.
+
 The visualizer adds a simulated one-way message delay of 180–260 ms (in
 simulated time), so messages arrive when the receiving member processes them.
 `play` delivers messages instantly.
@@ -139,7 +144,8 @@ automatically starts a fresh cluster. Losing a quorum does not exit the
 application.
 
 `play` runs in real time; pause and slow motion are available only in the
-visualizer.
+visualizer. In builds from `main`, `play` also accepts `--protocol`, with the
+same default (`raft`) and accepted value as `serve`; v0.4.0 does not have it.
 
 ## How it works
 

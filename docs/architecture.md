@@ -16,26 +16,48 @@ flowchart TB
     main --> config["internal/config"]
     logger --> config
     cobra --> config
+    cobra --> registry["internal/protocol/registry"]
     cobra --> service["internal/service"]
     cobra --> web["internal/web"]
     cobra --> sim["internal/sim"]
     wasm["cmd/wasm"] --> sim
     wasm --> core["internal/core"]
+    wasm --> registry
     web --> sim
     web --> core
+    web --> registry
     service --> core
+    service --> registry
     sim --> core
-    core --> raft["internal/core/raft"]
-    core --> protocol["internal/protocol"]
+    sim --> registry
+    sim --> protocol["internal/protocol"]
+    registry --> raft["internal/core/raft"]
+    registry --> protocol
+    core --> raft
+    core --> protocol
     raft --> protocol
+    bully["internal/core/bully"] --> protocol
+    engine["internal/engine"] --> protocol
 ```
 
-- `internal/core/raft` holds the election rules and state of one node. It
-  imports only `internal/protocol`: no goroutines, time, randomness, logging or
-  transport.
-- `internal/core` runs a cluster: one goroutine per `Member`, timers, message
-  delivery, logging, and the event stream. It knows nothing about the CLI, the
-  browser or slow motion.
+- `internal/protocol` holds the message envelope, `Node` (the interface between
+  a protocol and the runtime), the outputs a node returns, and `Protocol`,
+  which describes one protocol to the runtime: its name, timers, node
+  constructor, message descriptions and scenarios.
+- `internal/protocol/registry` finds a protocol by name. It holds one, `raft`,
+  which is also the default.
+- `internal/core/raft` holds the election rules and state of one Raft node, and
+  in `protocol.go` the adapter that makes it a `protocol.Node`. Of this
+  repository's packages it imports only `internal/protocol`; it has no
+  goroutines, time, randomness, logging or transport.
+- `internal/core/bully` implements the Bully election as a `protocol.Node`. It
+  is not in the registry, and only its own tests use it.
+- `internal/core` runs a cluster of any `protocol.Protocol`: one goroutine per
+  `Member`, timers, message delivery, logging, and the event stream. It imports
+  `raft` only for the protocol that runs when none is given. It knows nothing
+  about the CLI, the browser or slow motion.
+- `internal/engine` runs the nodes of a protocol on one thread in virtual time,
+  so the same input always gives the same trace. Only its own tests use it.
 - `internal/sim` keeps one cluster running for a viewer. It owns the
   simulation clock (`sim.Clock`: pause, resume and a time factor), simulated
   message latency, kill, restart, and restart after every member stops. It
@@ -60,6 +82,9 @@ flowchart TB
     entry --> scene["scene/"]
     entry --> simts["sim/"]
     entry --> i18n["i18n/"]
+    entry --> protocols["protocols/"]
+    protocols --> simts
+    protocols --> i18n
     ui --> simts
     ui --> i18n
     scenery --> scene
@@ -77,6 +102,12 @@ flowchart TB
 - `i18n/` holds the player-visible text: the Traditional Chinese and English
   dictionaries (`zh-Hant.ts`, `en.ts`) and, in `index.ts`, `t`, `setLang`,
   `onLangChange` and `detectLang`. It imports no other folder.
+- `protocols/` holds what the page shows of each protocol, as a `ProtocolView`
+  (`types.ts`): the subtitle, stats, legend, feed lines, the packet style of a
+  message kind, the pose and label of a role, and the split-vote button. A view
+  holds dictionary keys, never resolved text. `raft.ts` is the only view, and
+  `protocolView` in `index.ts` returns it for an unknown id too. No other
+  folder imports `protocols/`: the entry files hand each part what it needs.
 - `scene/` holds three.js building blocks that every theme shares: the stage,
   members, packets, shapes, palette and seeded randomness. It imports `i18n/`
   for member labels and `assets/` for model files.
@@ -87,17 +118,23 @@ flowchart TB
   through callbacks; it knows nothing about three.js.
 - `main.ts` (the visualizer) and `concepts.ts` (a development page that
   compares themes) wire the folders together. `main.ts` chooses the language
-  before the HUD is first built and wires the HUD's language toggle.
+  before the HUD is first built and wires the HUD's language toggle. Both use
+  Raft's view.
 
 ## Seams
 
 | Seam | Defined in | What it separates |
 | --- | --- | --- |
-| `raft.Output` | `internal/core/raft/output.go` | The node returns ordered decisions; `Member.apply` in `internal/core/member.go` executes them. |
-| `core.Timer` | `internal/core/timer.go` | Election timers, leader tickers and delayed calls. `RealTimer` and `MockTimer` (`internal/core/test_util.go`) implement it; a `Session` passes its `sim.Clock` (`internal/sim/clock.go`), which also schedules message and restart delays. |
+| `protocol.Node`, `protocol.Output` | `internal/protocol/node.go` | A protocol's rules from the runtime that drives them. The node returns ordered decisions; `Member.apply` in `internal/core/member.go` executes them. |
+| `protocol.TimerSpec` | `internal/protocol/node.go` | What a protocol's timers are from how they run. The protocol names each timer with its range in milliseconds; `Member` draws the duration, arms the timer and hands its fire to `OnTimer`. |
+| `protocol.Scenario` | `internal/protocol/node.go` | Which timers a forced situation fires from firing them. The protocol picks them from the members' statuses; `Quorum.RunScenario` in `internal/core/quorum.go` locks the members and fires them. |
+| Registry | `internal/protocol/registry/registry.go` | The name a user chooses from the package that implements it. `Lookup`, `Names` and `Default` serve `--protocol`, `sim.Config.Protocol` and the `protocol` option of `quorumSim.start`. |
+| `raft.Output` | `internal/core/raft/output.go` | Raft's rules from the neutral interface. `raft.Node` returns these decisions, and `translate` in `internal/core/raft/protocol.go` turns them into `protocol.Output` values with their event names and log lines. |
+| `core.Timer` | `internal/core/timer.go` | The members' timers and delayed calls. `RealTimer` and `MockTimer` (`internal/core/test_util_test.go`) implement it; a `Session` passes its `sim.Clock` (`internal/sim/clock.go`), which also schedules message and restart delays. |
 | `core.Networker` | `internal/core/quorum.go` | Message delivery. `DirectNetworker` writes to inbox channels without blocking. |
 | `core.Observer`, `core.Event` | `internal/core/observer.go` | Every observable change as one flat JSON record. It is the wire format the front end reads, mirrored in `web/src/sim/events.ts`. |
 | `SimSource` | `web/src/sim/source.ts` | Where events come from and where commands go: `ServerSource` or `WasmSource`. |
+| `ProtocolView` | `web/src/protocols/types.ts`, `web/src/protocols/index.ts`, `web/src/protocols/raft.ts` | What a protocol's events, message kinds and roles mean on the page from the HUD and the scene that draw them. |
 | `Theme` | `web/src/scenery/kit.ts` | Scenery, lighting and member styling for one setting. |
 | `t()`, dictionaries | `web/src/i18n/index.ts`, `web/src/i18n/zh-Hant.ts`, `web/src/i18n/en.ts` | Player-visible text from the code that shows it: code names a key, and `t()` returns the text in the current language with its `{name}` placeholders filled in. |
 
@@ -106,9 +143,10 @@ order: a valid `?lang=` parameter (`zh-Hant` or `en`), then the saved choice,
 then the browser's first preferred language (a tag starting with `zh` gives
 Traditional Chinese, anything else English).
 
-An event in a member follows one path: `Member.handle` takes the member's lock,
-calls one `raft.Node` method, executes the returned outputs in order, and
-reports a status event if the node's status changed.
+An event in a member follows one path: with the member's lock held,
+`Member.handleLocked` calls one `protocol.Node` method, executes the returned
+outputs in order, and reports a status event if the node's status changed. A
+start, a message, a timer and a scenario's firing all take it.
 
 ### Time in, events out
 
@@ -145,8 +183,9 @@ flowchart LR
   `core.NewRealTimer()` and the core tests pass `MockTimer`; `core` cannot tell
   them apart.
 - **A member reacts to time inside `core`.** It reads its own timer channels
-  and asks its `raft.Node` what to do. Nothing outside `core` starts an
-  election.
+  and asks its `protocol.Node` what to do. Nothing outside `core` starts an
+  election: `Session.SplitVote` asks `core` to run the protocol's `split-vote`
+  scenario.
 - **Events go out one way, through `core.Observer`.** `core` calls `OnEvent`
   and reads nothing back. The session's `ObserverFunc` forwards each event to
   its sink and drops the events of a cluster it is replacing. Whoever creates
@@ -186,7 +225,7 @@ The `play` command uses neither: it logs to the terminal and emits no events.
 
 The simulation clock is described in [`sim-clock/`](https://github.com/Yusa-Personal/quorum-election-simulator/tree/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/sim-clock).
 
-## Node roles
+## Raft node roles
 
 ```mermaid
 stateDiagram-v2
@@ -204,7 +243,7 @@ stateDiagram-v2
     Halted --> [*]
 ```
 
-`Halted` is a flag (`Status.Halted`), not a `Role`: a halted node keeps its
+`Halted` is a flag (`raft.Status.Halted`), not a `raft.Role`: a halted node keeps its
 last role but ignores every event. A valid heartbeat or winning an election
 resets the failure count. The rules are in `internal/core/raft/node.go`.
 
@@ -213,10 +252,13 @@ resets the failure count. The rules are in `internal/core/raft/node.go`.
 | Rule | Enforced by |
 | --- | --- |
 | `raft` does not import `core`, `sim` or `web`; `core` does not import `sim` or `web`; `sim` does not import `web`. | Compiler (each would be an import cycle) |
-| `raft` imports only `internal/protocol` (no `time`, `math/rand`, `sync`, logging). | Review only |
+| Domain packages (`internal/core/raft`, `internal/core/bully`) import, of this repository's packages, only `internal/protocol`. | Review only |
+| `raft` does not use `time`, `math/rand`, `sync` or logging. | Review only |
+| A protocol declares at most four timers (`maxTimers` in `internal/core/member.go`). | `NewQuorumWithOptions` panics |
+| Each registry name equals its protocol's `Name`. | `internal/protocol/registry/registry_test.go` |
 | No Go package imports a package above it in the diagram. | Review only |
 | `core.Event` JSON fields (and `omitempty` versus optional), `EventType` values, message kinds and roles match `web/src/sim/events.ts`. | `internal/core/event_contract_test.go` |
-| `web/src` folders import only in the directions of the front-end diagram. | `scripts/web-import-direction.test.mjs` |
+| `web/src` folders import only in the directions of the front-end diagram; so `protocols/` imports only `sim/` and `i18n/`, and only the entry files import it. | `scripts/web-import-direction.test.mjs` |
 | `zh-Hant.ts` and `en.ts` have identical keys, the same kind of entry (text or function) per key, and the same placeholders per key. | `scripts/web-i18n.test.mjs` |
 | `ServerSource` and `WasmSource` offer the same commands. | Compiler (`tsc`, both implement `SimSource`) |
 | `cmd/wasm`'s `quorumSim` matches `QuorumSimApi` in `web/src/sim/source.ts`, and `internal/web` routes match `ServerSource`. | Review only |
@@ -232,17 +274,43 @@ CI (`.github/workflows/ci.yml`) runs both tests: `go test -race ./...` and
   built from `scene/` parts, and select it in `main.ts` or show it in
   `concepts.ts`. A part that more than one theme needs goes in `scene/`.
 - **An event field or type.** Change `core.Event` or the constants in
-  `internal/core/observer.go`, emit it from `internal/core`, then mirror it in
-  `web/src/sim/events.ts`; the contract test fails until both sides agree.
-  Handle it in `web/src/sim/state.ts` or `main.ts`.
+  `internal/core/observer.go`, then mirror it in `web/src/sim/events.ts`; the
+  contract test fails until both sides agree. Emit it from `internal/core`, or,
+  for something only the protocol knows, return a `protocol.Notify` with the
+  type's string as its `Event`. Handle it in `web/src/sim/state.ts` or
+  `main.ts`; its feed line is in the view in `web/src/protocols/`.
 - **A command from the UI.** Add a method to `sim.Session`
   (`internal/sim/session.go`), a route in `internal/web/server.go`, a function
   on `quorumSim` in `cmd/wasm/main.go`, and a method on `SimSource` with both
   implementations in `web/src/sim/source.ts`. The UI reaches it through a
   callback such as `HudActions` in `web/src/ui/hud.ts`, wired in `main.ts`.
+- **A protocol.**
+  1. Add a domain package under `internal/core/` that imports only
+     `internal/protocol`. It implements `protocol.Node` and returns a
+     `protocol.Protocol`. A `Countdown` timer is the one the page draws as a
+     ring.
+  2. Add it to `protocols` in `internal/protocol/registry/registry.go`, under
+     its `Name`. `--protocol`, `/api/config` and `quorumSim.start` then accept
+     or list it.
+  3. Add its view, a `ProtocolView`, in `web/src/protocols/`, and list it in
+     `VIEWS` in `index.ts`. `main.ts` asks for no particular view and so shows
+     Raft's; it has to pass the protocol's id to `protocolView`.
+  4. Add the view's text to both dictionaries, under keys that start with the
+     protocol's id.
+  5. Satisfy the contract test (`internal/core/event_contract_test.go`). It
+     compares one global set per list, not one per protocol: a new `Event`
+     name needs an `EventType` constant and a new message kind a `Message…`
+     constant, both in `internal/core/observer.go` and both mirrored in
+     `web/src/sim/events.ts`. It takes the roles from `raft.Role` alone, so a
+     role string that Raft does not have needs a change to the test as well.
+     It does not look at what a protocol produces: a kind, event or role that
+     is on neither side goes unnoticed.
 - **A Raft rule.** Change `internal/core/raft/node.go` and test it in
-  `node_test.go` without goroutines or sleeps. If the rule needs a new effect,
-  add an `Output` in `output.go` and execute it in `Member.apply`.
+  `node_test.go` without goroutines or sleeps. If the rule needs a new
+  decision, add an `Output` in `output.go` and turn it into `protocol.Output`
+  values in `translate` in `protocol.go`. Only an effect the runtime cannot
+  perform yet needs a new `protocol.Output`, executed in `Member.apply` and in
+  `internal/engine/engine.go`.
 - **A UI string.** Add or change the key in both `web/src/i18n/zh-Hant.ts` and
   `web/src/i18n/en.ts`, and show it with `t()`. Player-visible text never goes
   inline in TypeScript outside `web/src/i18n/`. If a key is missing from one
