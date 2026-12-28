@@ -63,13 +63,13 @@ func TestObserverSeesElection(t *testing.T) {
 	}
 	checks := map[string]func(Event) bool{
 		"request_vote from the leader": func(e Event) bool {
-			return e.Type == EventMessage && e.Message == MessageRequestVote && e.Member == leaderID && e.Term == won.Term
+			return e.Type == EventMessage && e.Message == raft.KindRequestVote && e.Member == leaderID && e.Term == won.Term
 		},
 		"granted vote_reply to the leader": func(e Event) bool {
-			return e.Type == EventMessage && e.Message == MessageVoteReply && e.Peer == leaderID && e.Granted
+			return e.Type == EventMessage && e.Message == raft.KindVoteReply && e.Peer == leaderID && e.Granted
 		},
 		"heartbeat from the leader": func(e Event) bool {
-			return e.Type == EventMessage && e.Message == MessageHeartbeat && e.Member == leaderID
+			return e.Type == EventMessage && e.Message == raft.KindHeartbeat && e.Member == leaderID
 		},
 		"leader status": func(e Event) bool {
 			return e.Type == EventStatus && e.Member == leaderID && e.Role == raft.Leader.String() && e.Alive
@@ -108,7 +108,7 @@ func TestLatencyDelaysDelivery(t *testing.T) {
 	n.SendTo(raft.Message{From: 0, To: 1, Type: raft.MsgAppendEntries, Payload: raft.AppendEntriesArgs{Term: 4, LeaderID: 0}}, 1)
 
 	e, ok := obs.find(func(e Event) bool { return e.Type == EventMessage })
-	if !ok || e.Message != MessageHeartbeat || e.Term != 4 || e.DurationMs != 80 {
+	if !ok || e.Message != raft.KindHeartbeat || e.Term != 4 || e.DurationMs != 80 {
 		t.Fatalf("message event = %+v (found %v), want heartbeat term 4 with 80ms delay", e, ok)
 	}
 	select {

@@ -22,14 +22,6 @@ const (
 	EventClock                EventType = "clock" // Emitted by the session, never by core
 )
 
-// Message kinds carried by EventMessage.
-const (
-	MessageRequestVote    = "request_vote"
-	MessageVoteReply      = "vote_reply"
-	MessageHeartbeat      = "heartbeat"
-	MessageHeartbeatReply = "heartbeat_reply"
-)
-
 // Event is a flat, JSON-friendly record of one observable change. Fields that do not
 // apply to Type are zero.
 type Event struct {
@@ -37,7 +29,7 @@ type Event struct {
 	Member int       `json:"member"` // Subject member; the sender for EventMessage
 
 	Peer     int    `json:"peer"`              // Receiver for EventMessage, candidate for EventVoteGranted
-	Message  string `json:"message,omitempty"` // Message kind for EventMessage
+	Message  string `json:"message,omitempty"` // Message kind for EventMessage, one of the protocol's MessageKinds
 	Granted  bool   `json:"granted"`           // Vote granted or heartbeat accepted, for replies
 	Term     int    `json:"term"`
 	Role     string `json:"role,omitempty"`

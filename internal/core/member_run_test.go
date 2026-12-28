@@ -61,7 +61,7 @@ func runThreeMembers(t *testing.T) *recordingObserver {
 	t.Helper()
 	q, obs := startRun(t, 3)
 	fireTimer(q, 1, raft.TimerElection)
-	obs.waitCount(t, 0, 2, "heartbeat replies", func(e Event) bool { return e.Message == MessageHeartbeatReply })
+	obs.waitCount(t, 0, 2, "heartbeat replies", func(e Event) bool { return e.Message == raft.KindHeartbeatReply })
 	q.KillMember(0)
 	q.KillMember(2)
 

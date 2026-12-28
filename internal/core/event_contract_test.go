@@ -13,11 +13,14 @@ import (
 	"testing"
 
 	"github.com/Anthya1104/quorum-election-cli/internal/core/raft"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol"
+	"github.com/Anthya1104/quorum-election-cli/internal/protocol/registry"
 )
 
 const (
-	observerPath = "observer.go"
-	eventsTSPath = "../../web/src/sim/events.ts"
+	observerPath   = "observer.go"
+	eventsTSPath   = "../../web/src/sim/events.ts"
+	protocolsTSDir = "../../web/src/protocols/"
 )
 
 var (
@@ -163,15 +166,157 @@ func TestEventContractEventTypes(t *testing.T) {
 	compareSets(t, "EventType", goConsts(t, "EventType", "Event"), tsUnion(t, readTS(t), "EventType"))
 }
 
-func TestEventContractMessageKinds(t *testing.T) {
-	compareSets(t, "MessageKind", goConsts(t, "", "Message"), tsUnion(t, readTS(t), "MessageKind"))
+// tsList returns the strings of `export const <name> = ["a", "b"];` in src, and false when
+// src has no such list or it holds anything but quoted strings.
+func tsList(src, name string) ([]string, bool) {
+	m := regexp.MustCompile(`(?m)^export const ` + name + ` = \[([^\]]*)\];`).FindStringSubmatch(src)
+	if m == nil {
+		return nil, false
+	}
+	var out []string
+	for _, q := range tsQuoted.FindAllStringSubmatch(m[1], -1) {
+		out = append(out, q[1])
+	}
+	rest := strings.TrimSpace(strings.ReplaceAll(tsQuoted.ReplaceAllString(m[1], ""), ",", ""))
+	return out, rest == "" && len(out) > 0
 }
 
-func TestEventContractRoles(t *testing.T) {
+// compareLists compares two lists of protocol name as sets. aIn and bIn say where a and b
+// come from.
+func compareLists(t *testing.T, name, list, aIn string, a []string, bIn string, b []string) {
+	t.Helper()
+	as, bs := toSet(a), toSet(b)
+	if missing := diff(as, bs); len(missing) > 0 {
+		t.Errorf("protocol %q, %s: in %s but missing from %s: %v", name, list, aIn, bIn, missing)
+	}
+	if extra := diff(bs, as); len(extra) > 0 {
+		t.Errorf("protocol %q, %s: in %s but missing from %s: %v", name, list, bIn, aIn, extra)
+	}
+}
+
+// forEachProtocol runs f in a subtest for each protocol of the registry.
+func forEachProtocol(t *testing.T, f func(t *testing.T, name string, p *protocol.Protocol)) {
+	t.Helper()
+	for _, name := range registry.Names() {
+		t.Run(name, func(t *testing.T) {
+			p, ok := registry.Lookup(name)
+			if !ok {
+				t.Fatalf("registry.Lookup(%q) found nothing", name)
+			}
+			f(t, name, p)
+		})
+	}
+}
+
+// TestProtocolContractViews compares each protocol's Roles and MessageKinds with the lists
+// of its view in web/src/protocols.
+func TestProtocolContractViews(t *testing.T) {
+	forEachProtocol(t, func(t *testing.T, name string, p *protocol.Protocol) {
+		path := protocolsTSDir + name + ".ts"
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("protocol %q, ROLES and MESSAGE_KINDS: read %s: %v", name, path, err)
+		}
+		for _, l := range []struct {
+			goName, tsName string
+			goSide         []string
+		}{
+			{"Roles", "ROLES", p.Roles},
+			{"MessageKinds", "MESSAGE_KINDS", p.MessageKinds},
+		} {
+			tsSide, ok := tsList(string(src), l.tsName)
+			if !ok {
+				t.Errorf("protocol %q, %s: no list of strings `export const %s = [...];` in %s", name, l.tsName, l.tsName, path)
+				continue
+			}
+			compareLists(t, name, l.tsName, "Go (Protocol."+l.goName+")", l.goSide, "TypeScript ("+path+")", tsSide)
+		}
+	})
+}
+
+// contractSample is what the contract test needs to know of a protocol to see the values
+// it produces.
+type contractSample struct {
+	// messages holds one message of each of the protocol's message types.
+	messages []protocol.Message
+	// run drives nodes made by newNode until they have reported every event the protocol
+	// has, and returns all their outputs.
+	run func(newNode func(id int, members []int) protocol.Node) []protocol.Output
+}
+
+// contractSamples has one entry per protocol of the registry, by name.
+var contractSamples = map[string]contractSample{
+	"raft": {
+		messages: []protocol.Message{
+			{Type: raft.MsgRequestVote, Payload: raft.RequestVoteArgs{}},
+			{Type: raft.MsgRequestVoteReply, Payload: raft.RequestVoteReply{}},
+			{Type: raft.MsgAppendEntries, Payload: raft.AppendEntriesArgs{}},
+			{Type: raft.MsgAppendEntriesReply, Payload: raft.AppendEntriesReply{}},
+		},
+		run: runRaftContract,
+	},
+}
+
+// runRaftContract lets member 0 win an election with member 1's vote and lose its quorum,
+// and member 2 fail elections until it halts.
+func runRaftContract(newNode func(id int, members []int) protocol.Node) []protocol.Output {
+	members := []int{0, 1, 2}
+	leader, voter, loner := newNode(0, members), newNode(1, members), newNode(2, members)
+
+	outs := leader.OnTimer(raft.TimerElection)
+	outs = append(outs, voter.OnMessage(protocol.Message{From: 0, To: 1, Type: raft.MsgRequestVote, Payload: raft.RequestVoteArgs{Term: 1, CandidateID: 0}})...)
+	outs = append(outs, leader.OnMessage(protocol.Message{From: 1, To: 0, Type: raft.MsgRequestVoteReply, Payload: raft.RequestVoteReply{Term: 1, VoteGranted: true}})...)
+	outs = append(outs, leader.OnTimer(raft.TimerQuorumCheck)...)
+	for i := 0; i <= raft.MaxElectionFailures; i++ {
+		outs = append(outs, loner.OnTimer(raft.TimerElection)...)
+	}
+	return outs
+}
+
+// contractSampleOf returns the samples of protocol name and fails the test when it has none.
+func contractSampleOf(t *testing.T, name string) contractSample {
+	t.Helper()
+	s, ok := contractSamples[name]
+	if !ok || len(s.messages) == 0 || s.run == nil {
+		t.Fatalf("protocol %q is in the registry but has no samples: add its messages and run to contractSamples", name)
+	}
+	return s
+}
+
+// TestProtocolContractMessageKinds checks that DescribeMessage gives the declared kinds.
+func TestProtocolContractMessageKinds(t *testing.T) {
+	forEachProtocol(t, func(t *testing.T, name string, p *protocol.Protocol) {
+		var kinds []string
+		for _, msg := range contractSampleOf(t, name).messages {
+			kinds = append(kinds, p.DescribeMessage(msg).Kind)
+		}
+		compareLists(t, name, "MessageKinds", "Protocol.MessageKinds", p.MessageKinds, "the kinds DescribeMessage returns", kinds)
+	})
+}
+
+// TestProtocolContractEvents checks that the nodes report the declared events, and that
+// each is an EventType.
+func TestProtocolContractEvents(t *testing.T) {
+	eventTypes := toSet(goConsts(t, "EventType", "Event"))
+	forEachProtocol(t, func(t *testing.T, name string, p *protocol.Protocol) {
+		var events []string
+		for _, out := range contractSampleOf(t, name).run(p.NewNode) {
+			if n, ok := out.(protocol.Notify); ok {
+				events = append(events, n.Event)
+			}
+		}
+		compareLists(t, name, "Events", "Protocol.Events", p.Events, "the events its nodes report", events)
+		if unknown := diff(toSet(p.Events), eventTypes); len(unknown) > 0 {
+			t.Errorf("protocol %q, Events: no EventType constant in %s has the value: %v", name, observerPath, unknown)
+		}
+	})
+}
+
+func TestProtocolContractRaftRoles(t *testing.T) {
 	// raft.Role is an iota enum whose String() returns "Unknown" past the last role.
 	var roles []string
 	for r := raft.Role(0); r.String() != "Unknown"; r++ {
 		roles = append(roles, r.String())
 	}
-	compareSets(t, "Role", roles, tsUnion(t, readTS(t), "Role"))
+	compareLists(t, "raft", "Roles", "Protocol.Roles", raft.Protocol().Roles, "the values of raft.Role", roles)
 }
