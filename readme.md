@@ -105,10 +105,14 @@ otherwise. In-page controls, with their Traditional Chinese labels:
 | `--addr` | `:8080` | Address to listen on |
 | `--slowmo` | `3` | Initial slow-motion factor, clamped to 1–20; `1` is real time |
 | `--members`, `-m` | `3` | Initial member count (1–9) |
-| `--protocol` | `raft` | Consensus protocol to run. `raft` is the only accepted value; any other is an error that lists the valid names. In builds from `main`; v0.4.0 does not have it. |
 
 The live site accepts the same settings via URL query parameters, such as
 `?members=7&slowmo=10`. Without them, it starts five members at `3×`.
+
+In builds from `main`, `serve` also accepts `--protocol`, the consensus protocol
+to run. `raft` is the default and the only accepted value; any other is an error
+that lists the valid names. v0.4.0 does not have this flag, and the live site
+has no parameter for it.
 
 The visualizer adds a simulated one-way message delay of 180–260 ms (in
 simulated time), so messages arrive when the receiving member processes them.
