@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import type { Role } from "../sim/events";
-import type { MemberLook, Mochi } from "../scene/mochi";
+import type { MemberLook, Mochi, ShownPose } from "../scene/mochi";
 import type { Lighting } from "../scene/stage";
 
 /** A themed setting for the cluster: scenery plus how members dress for it. */
@@ -27,8 +26,8 @@ export interface Theme {
   dress?(m: Mochi): void;
   /** Per-frame animation of the scenery and accessories. */
   animate?(t: number, dt: number): void;
-  /** Lets accessories react to a member's role. */
-  onRole?(m: Mochi, role: Role | "Down"): void;
+  /** Lets accessories react when what a member shows changes. */
+  onRole?(m: Mochi, shown: ShownPose): void;
 }
 
 /** Where member i of n stands, as [x, z]: the theme's own layout, or evenly around its circle. */

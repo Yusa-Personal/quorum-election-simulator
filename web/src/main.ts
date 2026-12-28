@@ -1,7 +1,7 @@
 import "./style.css";
 import * as THREE from "three";
 import { shellCount } from "./scene/coats";
-import { Mochi, beginCast, lampLight, loadCatModel } from "./scene/mochi";
+import { DOWN, Mochi, beginCast, lampLight, loadCatModel } from "./scene/mochi";
 import { PacketSystem } from "./scene/packets";
 import { Sparkles } from "./scene/sparkles";
 import { Stage } from "./scene/stage";
@@ -195,7 +195,7 @@ function onEvent(e: SimEvent) {
       // A hidden tab gets no animation frames, so packets spawned there would never
       // expire and would all appear at once when the tab is shown again.
       if (bean && target && e.message && !document.hidden) {
-        packets.spawn(e.message, e.granted, e.durationMs, bean.anchor(from), target.anchor(to), simClock.now, () => target.receive());
+        packets.spawn(view.packetStyle(e.message, e.granted), e.durationMs, bean.anchor(from), target.anchor(to), simClock.now, () => target.receive());
       }
       break;
     }
@@ -259,11 +259,12 @@ function renderLoop(time?: number) {
     const m = state.members[i];
     if (!m) return;
     const role = m.alive ? m.role : "Down";
+    const pose = view.pose(m.role);
     if (role !== shownRoles[i]) {
       shownRoles[i] = role;
-      theme.onRole?.(b, role);
+      theme.onRole?.(b, m.alive ? pose : DOWN);
     }
-    b.update(dt, t, m, simClock.now, stage.camera.position, !state.leader);
+    b.update(dt, t, m, pose, simClock.now, stage.camera.position, !state.leader);
   });
   packets.update(simClock.now, stage.camera);
   sparkles.update(dt);

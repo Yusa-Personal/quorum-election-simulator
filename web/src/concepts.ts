@@ -2,9 +2,10 @@
 import "./style.css";
 import * as THREE from "three";
 import { shellCount } from "./scene/coats";
-import { Mochi, beginCast, lampLight, loadCatModel } from "./scene/mochi";
+import { DOWN, Mochi, beginCast, lampLight, loadCatModel } from "./scene/mochi";
 import { PacketSystem } from "./scene/packets";
 import { Stage } from "./scene/stage";
+import { protocolView } from "./protocols/index";
 import type { Role } from "./sim/events";
 import type { MemberState } from "./sim/state";
 import { academy } from "./scenery/academy";
@@ -49,6 +50,7 @@ if (theme === lineup && params.get("focus") === "leader") {
 }
 const packets = new PacketSystem(stage.scene, theme.keepClear);
 stage.scene.add(lampLight);
+const view = protocolView();
 
 // A frozen moment: member 0 leads, member 2 campaigns, member 4 has stopped.
 const roles: (Role | "Down")[] =
@@ -72,7 +74,7 @@ beginCast(shellCount(members.length, window.innerWidth, params.get("shells")));
 const mochis = members.map((m, i) => {
   const mochi = new Mochi(m.id, theme.memberLook);
   theme.dress?.(mochi);
-  theme.onRole?.(mochi, roles[i]);
+  theme.onRole?.(mochi, m.alive ? view.pose(m.role) : DOWN);
   const [x, z] = standAt(theme, i, members.length);
   mochi.root.position.set(x, 0, z);
   stage.scene.add(mochi.root);
@@ -86,9 +88,9 @@ const lead = roles.indexOf("Leader");
 const followers = roles.flatMap((r, i) => (r === "Follower" ? [i] : []));
 function send() {
   if (theme === lineup) return; // Keep the close-up uncluttered
-  for (const peer of [lead, ...followers]) packets.spawn("request_vote", false, 1800, mochis[cand].anchor(from), mochis[peer].anchor(to), performance.now());
-  packets.spawn("vote_reply", true, 1800, mochis[followers[0]].anchor(from), mochis[cand].anchor(to), performance.now());
-  for (const peer of followers) packets.spawn("heartbeat", false, 1400, mochis[lead].anchor(from), mochis[peer].anchor(to), performance.now());
+  for (const peer of [lead, ...followers]) packets.spawn(view.packetStyle("request_vote", false), 1800, mochis[cand].anchor(from), mochis[peer].anchor(to), performance.now());
+  packets.spawn(view.packetStyle("vote_reply", true), 1800, mochis[followers[0]].anchor(from), mochis[cand].anchor(to), performance.now());
+  for (const peer of followers) packets.spawn(view.packetStyle("heartbeat", false), 1400, mochis[lead].anchor(from), mochis[peer].anchor(to), performance.now());
 }
 send();
 setInterval(send, 1300);
@@ -103,7 +105,7 @@ function renderLoop(time?: number) {
   stage.update();
   theme.animate?.(t, dt);
   // Freeze the countdown rings partway so the still shows them.
-  mochis.forEach((m, i) => m.update(dt, t, members[i], now + 1500, stage.camera.position, true));
+  mochis.forEach((m, i) => m.update(dt, t, members[i], view.pose(members[i].role), now + 1500, stage.camera.position, true));
   packets.update(performance.now(), stage.camera);
   stage.render();
 }
