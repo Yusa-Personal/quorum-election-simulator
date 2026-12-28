@@ -105,6 +105,7 @@ otherwise. In-page controls, with their Traditional Chinese labels:
 | `--addr` | `:8080` | Address to listen on |
 | `--slowmo` | `3` | Initial slow-motion factor, clamped to 1–20; `1` is real time |
 | `--members`, `-m` | `3` | Initial member count (1–9) |
+| `--protocol` | `raft` | Consensus protocol to run. `raft` is the only accepted value; any other is an error that lists the valid names. In builds from `main`; v0.4.0 does not have it. |
 
 The live site accepts the same settings via URL query parameters, such as
 `?members=7&slowmo=10`. Without them, it starts five members at `3×`.
@@ -139,7 +140,8 @@ automatically starts a fresh cluster. Losing a quorum does not exit the
 application.
 
 `play` runs in real time; pause and slow motion are available only in the
-visualizer.
+visualizer. In builds from `main`, `play` also accepts `--protocol`, with the
+same default (`raft`) and accepted value as `serve`; v0.4.0 does not have it.
 
 ## How it works
 
