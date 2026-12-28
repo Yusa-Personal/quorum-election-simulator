@@ -192,14 +192,12 @@ func (m *MockTimer) AdvanceTime(d time.Duration) {
 // ========================
 type MockNotifier struct {
 	memberRemovedCh chan int
-	leaderElectedCh chan int
 	quorumEndedCh   chan struct{}
 }
 
 func NewMockNotifier() *MockNotifier {
 	return &MockNotifier{
 		memberRemovedCh: make(chan int, 50),
-		leaderElectedCh: make(chan int, 50),
 		quorumEndedCh:   make(chan struct{}, 50),
 	}
 }
@@ -209,14 +207,6 @@ func (n *MockNotifier) NotifyMemberRemoved(memberID int) {
 	case n.memberRemovedCh <- memberID:
 	default:
 		logrus.Warn("MockNotifier.MemberRemovedCh channel full.")
-	}
-}
-
-func (n *MockNotifier) NotifyLeaderElected(leaderID int) {
-	select {
-	case n.leaderElectedCh <- leaderID:
-	default:
-		logrus.Warn("MockNotifier.LeaderElectedCh channel full.")
 	}
 }
 

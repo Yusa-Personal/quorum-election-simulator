@@ -34,9 +34,8 @@ func (r *recordingObserver) find(match func(Event) bool) (Event, bool) {
 
 func TestObserverSeesElection(t *testing.T) {
 	mockTimer := NewMockTimer(time.Now())
-	mockNotifier := NewMockNotifier()
 	obs := &recordingObserver{}
-	q := NewQuorumWithOptions(3, mockTimer, Options{Notifier: mockNotifier, Observer: obs})
+	q := NewQuorumWithOptions(3, mockTimer, Options{Observer: obs})
 	q.Start()
 	defer q.Stop()
 
@@ -57,11 +56,10 @@ func TestObserverSeesElection(t *testing.T) {
 			break
 		}
 	}
-	leaderID := waitForChannelReceive(t, mockNotifier.leaderElectedCh, time.Second, "Leader election notification")
-
-	won, ok := obs.find(func(e Event) bool { return e.Type == EventBecameLeader })
-	if !ok || won.Member != leaderID || won.Votes < 2 {
-		t.Fatalf("became_leader = %+v (found %v), want member %d with a majority", won, ok, leaderID)
+	won := obs.waitCount(t, 0, 1, "became_leader events", isEventType(EventBecameLeader))[0]
+	leaderID := won.Member
+	if won.Votes < 2 {
+		t.Fatalf("became_leader = %+v, want a majority of votes", won)
 	}
 	checks := map[string]func(Event) bool{
 		"request_vote from the leader": func(e Event) bool {

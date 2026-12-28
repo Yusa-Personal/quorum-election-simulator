@@ -19,7 +19,6 @@ func defaultProtocol() *protocol.Protocol {
 
 type QuorumEventNotifier interface {
 	NotifyMemberRemoved(memberID int)
-	NotifyLeaderElected(leaderID int)
 	NotifyQuorumEnded()
 }
 
@@ -31,10 +30,6 @@ func NewNoOpNotifier() QuorumEventNotifier {
 
 func (n *noOpNotifier) NotifyMemberRemoved(memberID int) {
 	logrus.Debugf("[NoOpNotifier] Member %d removed.", memberID)
-}
-
-func (n *noOpNotifier) NotifyLeaderElected(leaderID int) {
-	logrus.Debugf("[NoOpNotifier] Leader elected: %d.", leaderID)
 }
 
 func (n *noOpNotifier) NotifyQuorumEnded() {
