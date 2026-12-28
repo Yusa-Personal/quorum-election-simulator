@@ -13,13 +13,12 @@ const (
 	TimerQuorumCheck protocol.TimerName = "quorum-check"
 )
 
-// Message kinds that DescribeMessage reports. They equal the message kinds of the
-// observer in internal/core.
+// Message kinds that DescribeMessage reports, one per message type.
 const (
-	kindRequestVote    = "request_vote"
-	kindVoteReply      = "vote_reply"
-	kindHeartbeat      = "heartbeat"
-	kindHeartbeatReply = "heartbeat_reply"
+	KindRequestVote    = "request_vote"
+	KindVoteReply      = "vote_reply"
+	KindHeartbeat      = "heartbeat"
+	KindHeartbeatReply = "heartbeat_reply"
 )
 
 // Notify events. They equal the strings of the matching core.EventType constants.
@@ -40,6 +39,12 @@ func Protocol() *protocol.Protocol {
 			{Name: TimerElection, MinMs: 1500, MaxMs: 3000, Countdown: true},
 			{Name: TimerHeartbeat, MinMs: 500, MaxMs: 500, Periodic: true},
 			{Name: TimerQuorumCheck, MinMs: 2000, MaxMs: 2000, Periodic: true},
+		},
+		Roles:        []string{Follower.String(), Candidate.String(), Leader.String()},
+		MessageKinds: []string{KindRequestVote, KindVoteReply, KindHeartbeat, KindHeartbeatReply},
+		Events: []string{
+			eventBecameFollower, eventElectionStarted, eventVoteGranted,
+			eventBecameLeader, eventLostQuorum, eventHalted,
 		},
 		NewNode: func(id int, members []int) protocol.Node {
 			return &protocolNode{node: NewNode(id, members)}
@@ -179,18 +184,18 @@ func translate(id int, outs []Output) []protocol.Output {
 	return res
 }
 
-// describeMessage mirrors the message fields of the observer in internal/core. A payload
-// it does not know gives the zero MessageInfo.
+// describeMessage gives each message type its own kind. A payload it does not know gives
+// the zero MessageInfo.
 func describeMessage(msg protocol.Message) protocol.MessageInfo {
 	switch p := msg.Payload.(type) {
 	case RequestVoteArgs:
-		return protocol.MessageInfo{Kind: kindRequestVote, Term: p.Term}
+		return protocol.MessageInfo{Kind: KindRequestVote, Term: p.Term}
 	case RequestVoteReply:
-		return protocol.MessageInfo{Kind: kindVoteReply, Term: p.Term, Granted: p.VoteGranted}
+		return protocol.MessageInfo{Kind: KindVoteReply, Term: p.Term, Granted: p.VoteGranted}
 	case AppendEntriesArgs:
-		return protocol.MessageInfo{Kind: kindHeartbeat, Term: p.Term}
+		return protocol.MessageInfo{Kind: KindHeartbeat, Term: p.Term}
 	case AppendEntriesReply:
-		return protocol.MessageInfo{Kind: kindHeartbeatReply, Term: p.Term, Granted: p.Success}
+		return protocol.MessageInfo{Kind: KindHeartbeatReply, Term: p.Term, Granted: p.Success}
 	}
 	return protocol.MessageInfo{}
 }

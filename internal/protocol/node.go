@@ -103,8 +103,14 @@ type Scenario func(statuses []Status, intn func(int) int) ([]Firing, string)
 
 // Protocol describes one consensus protocol to the runtime.
 type Protocol struct {
-	Name            string
-	Timers          []TimerSpec
+	Name   string
+	Timers []TimerSpec
+	// Roles, MessageKinds and Events list every value of Status.Role, MessageInfo.Kind and
+	// Notify.Event that the protocol can produce. A protocol in the registry declares all
+	// three; the contract test in internal/core checks them.
+	Roles           []string
+	MessageKinds    []string
+	Events          []string
 	NewNode         func(id int, members []int) Node
 	DescribeMessage func(Message) MessageInfo
 	// Scenarios holds the situations a user can force, by name; nil means none.

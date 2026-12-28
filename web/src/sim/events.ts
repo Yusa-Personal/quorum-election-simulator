@@ -15,9 +15,11 @@ export type EventType =
   | "stopped"
   | "clock";
 
-export type MessageKind = "request_vote" | "vote_reply" | "heartbeat" | "heartbeat_reply";
+/** One of the MESSAGE_KINDS of the protocol's view in protocols/. */
+export type MessageKind = string;
 
-export type Role = "Follower" | "Candidate" | "Leader";
+/** One of the ROLES of the protocol's view in protocols/. */
+export type Role = string;
 
 export interface SimEvent {
   type: EventType;

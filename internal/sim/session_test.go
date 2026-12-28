@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Anthya1104/quorum-election-cli/internal/core"
+	"github.com/Anthya1104/quorum-election-cli/internal/core/raft"
 )
 
 // waitTimeout bounds waitFor and waitFrom. Waiting for a leader needs the room: a split
@@ -451,7 +452,7 @@ func TestPauseSilencesSession(t *testing.T) {
 
 	leader := log.waitFor(t, "a leader", isType(core.EventBecameLeader))
 	log.waitFor(t, "a heartbeat", func(e core.Event) bool {
-		return e.Type == core.EventMessage && e.Message == core.MessageHeartbeat && e.Term >= leader.Term
+		return e.Type == core.EventMessage && e.Message == raft.KindHeartbeat && e.Term >= leader.Term
 	})
 
 	s.Pause()

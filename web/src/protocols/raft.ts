@@ -1,5 +1,10 @@
 import type { FeedLine, PacketStyleId, ProtocolView, RolePose, Stat } from "./types";
 
+// Mirror Roles and MessageKinds of raft.Protocol in internal/core/raft/protocol.go. The
+// contract test in internal/core reads both lists from this file as written.
+export const ROLES = ["Follower", "Candidate", "Leader"];
+export const MESSAGE_KINDS = ["request_vote", "vote_reply", "heartbeat", "heartbeat_reply"];
+
 /** Raft leader election. */
 export const raft: ProtocolView = {
   id: "raft",
@@ -79,7 +84,7 @@ export const raft: ProtocolView = {
         return { pose: "leader", labelKey: "raft.role.leader" };
       case "Candidate":
         return { pose: "candidate", labelKey: "raft.role.candidate" };
-      case "Follower":
+      default:
         return { pose: "follower", labelKey: "raft.role.follower" };
     }
   },

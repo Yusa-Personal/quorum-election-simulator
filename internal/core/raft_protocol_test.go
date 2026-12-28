@@ -19,27 +19,27 @@ func TestRaftDescribeMessageMatchesMessageEvent(t *testing.T) {
 	}{
 		{
 			protocol.Message{From: 0, To: 1, Type: raft.MsgRequestVote, Payload: raft.RequestVoteArgs{Term: 3, CandidateID: 0}},
-			protocol.MessageInfo{Kind: MessageRequestVote, Term: 3},
+			protocol.MessageInfo{Kind: raft.KindRequestVote, Term: 3},
 		},
 		{
 			protocol.Message{From: 1, To: 0, Type: raft.MsgRequestVoteReply, Payload: raft.RequestVoteReply{Term: 3, VoteGranted: true}},
-			protocol.MessageInfo{Kind: MessageVoteReply, Term: 3, Granted: true},
+			protocol.MessageInfo{Kind: raft.KindVoteReply, Term: 3, Granted: true},
 		},
 		{
 			protocol.Message{From: 2, To: 0, Type: raft.MsgRequestVoteReply, Payload: raft.RequestVoteReply{Term: 4}},
-			protocol.MessageInfo{Kind: MessageVoteReply, Term: 4},
+			protocol.MessageInfo{Kind: raft.KindVoteReply, Term: 4},
 		},
 		{
 			protocol.Message{From: 0, To: 2, Type: raft.MsgAppendEntries, Payload: raft.AppendEntriesArgs{Term: 5, LeaderID: 0}},
-			protocol.MessageInfo{Kind: MessageHeartbeat, Term: 5},
+			protocol.MessageInfo{Kind: raft.KindHeartbeat, Term: 5},
 		},
 		{
 			protocol.Message{From: 2, To: 0, Type: raft.MsgAppendEntriesReply, Payload: raft.AppendEntriesReply{Term: 5, Success: true}},
-			protocol.MessageInfo{Kind: MessageHeartbeatReply, Term: 5, Granted: true},
+			protocol.MessageInfo{Kind: raft.KindHeartbeatReply, Term: 5, Granted: true},
 		},
 		{
 			protocol.Message{From: 1, To: 0, Type: raft.MsgAppendEntriesReply, Payload: raft.AppendEntriesReply{Term: 6}},
-			protocol.MessageInfo{Kind: MessageHeartbeatReply, Term: 6},
+			protocol.MessageInfo{Kind: raft.KindHeartbeatReply, Term: 6},
 		},
 	}
 	for _, tt := range tests {
