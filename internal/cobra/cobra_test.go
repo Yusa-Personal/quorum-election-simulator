@@ -3,15 +3,31 @@ package cobra
 import (
 	"io"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anthya1104/quorum-election-cli/internal/protocol/registry"
 )
 
+// testRoot returns the command every test shares. InitCLI registers flags on package
+// variables and panics when it runs twice in one process.
+var testRoot = sync.OnceValue(InitCLI)
+
 // Both commands refuse an unknown protocol before they start a cluster. A command that
 // started one would not return.
 func TestUnknownProtocol(t *testing.T) {
-	root := InitCLI()
+	root := testRoot()
+	// Undo what SetOut, SetErr, SetArgs and Execute leave in the shared command.
+	t.Cleanup(func() {
+		root.SetOut(nil)
+		root.SetErr(nil)
+		root.SetArgs(nil)
+		f := root.PersistentFlags().Lookup("protocol")
+		if err := f.Value.Set(f.DefValue); err != nil {
+			t.Errorf("reset --protocol: %v", err)
+		}
+		f.Changed = false
+	})
 	root.SetOut(io.Discard)
 	root.SetErr(io.Discard)
 
@@ -33,7 +49,7 @@ func TestUnknownProtocol(t *testing.T) {
 }
 
 func TestProtocolFlagDefault(t *testing.T) {
-	if f := rootCmd.PersistentFlags().Lookup("protocol"); f == nil || f.DefValue != registry.Default {
+	if f := testRoot().PersistentFlags().Lookup("protocol"); f == nil || f.DefValue != registry.Default {
 		t.Errorf("--protocol flag = %+v, want default %q", f, registry.Default)
 	}
 	if err := checkProtocol(registry.Default); err != nil {
