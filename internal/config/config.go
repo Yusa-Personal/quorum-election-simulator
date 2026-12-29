@@ -1,6 +1,6 @@
 package config
 
-var Version = "0.4.0"
+var Version = "0.5.0"
 
 const (
 	LogLevelDebug   string = "debug"

@@ -30,13 +30,16 @@ Scope:
 - `docs/architecture.md`: the package diagram, "Seams", "Rules and what enforces
   them", "Where to add things", and every statement that Bully is not selectable
   or that the message kinds and roles are checked against
-  `web/src/sim/events.ts`.
+  `web/src/sim/events.ts`. The lists of commands under "Run modes" also lack the
+  split vote (`POST /api/split-vote` and `quorumSim.splitVote`); add it.
 
 ## Acceptance criteria
 
 1. `readme.md` documents `--protocol` and `?protocol=`: the accepted values, the
    default, what an unknown value does in each mode, that switching needs a
-   restart of the server or a reload of the page, and that v0.4.0 has neither.
+   restart of the server or a reload of the page. It says that a release
+   has `?protocol=` or Bully only if that release's tag contains it. v0.5.0 has
+   `--protocol`, with `raft` as the only value.
 2. It states Bully's rules as implemented in `internal/core/bully`: who starts an
    election, who answers, who becomes coordinator, and what a lower member's
    claim causes. The timer values are those in the code, and the pull request

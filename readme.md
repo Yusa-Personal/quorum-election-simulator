@@ -32,7 +32,7 @@ entirely in your browser with nothing to install.
 
 ### Download a release
 
-Download and extract the [v0.4.0](https://github.com/Yusa-Personal/quorum-election-simulator/releases/tag/v0.4.0)
+Download and extract the [v0.5.0](https://github.com/Yusa-Personal/quorum-election-simulator/releases/tag/v0.5.0)
 ZIP archive. It includes prebuilt binaries for Windows, macOS (`darwin`), and
 Linux on both `amd64` and `arm64`, each with the visualizer embedded. Running a
 prebuilt binary does not require Go or Node.js.
@@ -64,10 +64,10 @@ chmod +x quorum_election_app_linux_amd64
 
 On macOS, replace the binary name with `quorum_election_app_darwin_arm64` for
 Apple Silicon or `quorum_election_app_darwin_amd64` for Intel. On Linux ARM64,
-use `quorum_election_app_linux_arm64`. The v0.4.0 Linux amd64 binary is
+use `quorum_election_app_linux_arm64`. The v0.5.0 Linux amd64 binary is
 dynamically linked and requires a compatible glibc environment.
 
-The `version` command reports `0.4.0`. `serve` listens on
+The `version` command reports `0.5.0`. `serve` listens on
 <http://localhost:8080>. Omitting `--members` starts three members; `-m` is
 shorthand for `--members`.
 
@@ -95,7 +95,8 @@ otherwise. In-page controls, with their Traditional Chinese labels:
 | `重新開局` (restart) | Starts a fresh cluster with the current member count. |
 | `慢動作` (slow motion) `1×` to `20×` | Slows all timers and messages by the selected factor; `1×` is real time. |
 | `暫停` / `繼續` (pause / resume) | Pauses or resumes the simulation, including messages in flight and countdown rings. |
-| `選舉時自動放慢` (slow down during elections) | On by default. Multiplies the slow-motion factor by 3 for 600 ms of simulated time after each election starts. On the live site and in builds from `main`; v0.4.0 does not have it. |
+| `選舉時自動放慢` (slow down during elections) | On by default. Multiplies the slow-motion factor by 3 for 600 ms of simulated time after each election starts. |
+| `兩位同時參選` (split vote) | Makes two members time out together and stand in the same term. It is disabled while no two members can be paired. |
 | `圖例` (legend) | Explains the member states and message shapes. |
 
 `serve` accepts these flags:
@@ -109,10 +110,9 @@ otherwise. In-page controls, with their Traditional Chinese labels:
 The live site accepts the same settings via URL query parameters, such as
 `?members=7&slowmo=10`. Without them, it starts five members at `3×`.
 
-In builds from `main`, `serve` also accepts `--protocol`, the consensus protocol
-to run. `raft` is the default and the only accepted value; any other is an error
-that lists the valid names. v0.4.0 does not have this flag, and the live site
-has no parameter for it.
+`serve` also accepts `--protocol`, the consensus protocol to run. `raft` is the
+default and the only accepted value; any other is an error that lists the valid
+names. The live site has no parameter for it.
 
 The visualizer adds a simulated one-way message delay of 180–260 ms (in
 simulated time), so messages arrive when the receiving member processes them.
@@ -144,8 +144,8 @@ automatically starts a fresh cluster. Losing a quorum does not exit the
 application.
 
 `play` runs in real time; pause and slow motion are available only in the
-visualizer. In builds from `main`, `play` also accepts `--protocol`, with the
-same default (`raft`) and accepted value as `serve`; v0.4.0 does not have it.
+visualizer. `play` also accepts `--protocol`, with the same default (`raft`) and
+accepted value as `serve`.
 
 ## How it works
 
@@ -252,11 +252,11 @@ or I/O.
 In the visualizer, every election timer, leader ticker, and message delay in a
 session runs on a single `sim.Clock`. Pausing stops the clock, so no timers
 fire and no messages arrive until it resumes. Changing the slow-motion factor
-rescales all pending timers and messages at once. In builds from `main`, while
-automatic slow motion is on, each `election_started` slows the clock to 3 times
-the selected factor for 600 ms of simulated time. Each change emits a `clock`
-event, and the front end mirrors the clock so messages in flight and countdown
-rings freeze and change speed with the simulation instead of jumping.
+rescales all pending timers and messages at once. While automatic slow motion
+is on, each `election_started` slows the clock to 3 times the selected factor
+for 600 ms of simulated time. Each change emits a `clock` event, and the front
+end mirrors the clock so messages in flight and countdown rings freeze and
+change speed with the simulation instead of jumping.
 
 ### Election behavior
 
@@ -330,11 +330,17 @@ make build-quorum-election-linux-amd64
 Build outputs are placed in `bin/quorum-election/` alongside an empty `log/`
 directory. Targets support `windows`, `darwin`, and `linux` on `amd64` and
 `arm64`; Windows binaries use the `.exe` extension. Run `make web` first to
-embed the visualizer. From the repository root, run `make clean all VERSION=0.4.0`
-to rebuild all platforms with an explicit version. Without `VERSION`, builds
-use the version in [`internal/config/config.go`](internal/config/config.go).
-Running plain `make` only creates the output directory; use `make all` to build
-the binaries.
+embed the visualizer. To rebuild all platforms from scratch with an explicit
+version, run this from the repository root; `make clean` also deletes the built
+visualizer, so it comes before `make web`:
+
+```sh
+make clean && make web && make all VERSION=0.5.0
+```
+
+Without `VERSION`, builds use the version in
+[`internal/config/config.go`](internal/config/config.go). Running plain `make`
+only creates the output directory; use `make all` to build the binaries.
 
 ### Developing the front end
 
@@ -414,17 +420,15 @@ Gate** status; see [the gate's documentation](docs/codex-review-gate.md).
 
 ## Status and limitations
 
-In v0.4.0, the visualizer runs on a controllable simulation clock with pause
-and slow motion. The last two parts of the
-[simulation clock design](https://github.com/Yusa-Personal/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/sim-clock/2026-11-15-sim-clock-spec.md) ship in
-v0.5.0:
+The visualizer runs on a controllable simulation clock with pause and slow
+motion. v0.5.0 adds the last two parts of the
+[simulation clock design](https://github.com/Yusa-Personal/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/sim-clock/2026-11-15-sim-clock-spec.md):
 
 - **Automatic slow motion during the vote exchange**, so the short burst of
   vote requests and replies is easy to follow without slowing down the entire
-  run. Implemented on `main`, not yet released.
+  run.
 - **A "two candidates at once" scenario**: a button that makes two members time
-  out simultaneously and race for votes in the same term. Implemented on
-  `main`, not yet released.
+  out simultaneously and race for votes in the same term.
 
 Current limitations:
 
@@ -452,7 +456,7 @@ Design:
   transitions, and what enforces each rule.
 - [Simulation clock design](https://github.com/Yusa-Personal/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/sim-clock/2026-11-15-sim-clock-spec.md): the
   clock behind pause and slow motion, and automatic slow motion during
-  elections and the two-candidate scenario (both on `main`, not yet released).
+  elections and the two-candidate scenario.
 - [Refactor design](https://github.com/Yusa-Personal/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/refactor/02-spec.md): the move from member-owned rules
   to a pure Raft domain model.
 - [Makefile design](https://github.com/Yusa-Personal/quorum-election-simulator/blob/294254ad7f5ff1fe16b641ad89d8bba0b177e17d/docs/makefile-cleanup/01-spec.md): build behavior and
