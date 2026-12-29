@@ -306,7 +306,7 @@ coordinator send `Heartbeat` and changes no state. Bully never halts.
 | `web/src` folders import only in the directions of the front-end diagram; so `protocols/` imports only `sim/` and `i18n/`, and only the entry files import it. | `scripts/web-import-direction.test.mjs` |
 | `zh-Hant.ts` and `en.ts` have identical keys, the same kind of entry (text or function) per key, and the same placeholders per key. | `scripts/web-i18n.test.mjs` |
 | `ServerSource` and `WasmSource` offer the same commands. | Compiler (`tsc`, both implement `SimSource`) |
-| `cmd/wasm`'s `quorumSim` matches `QuorumSimApi` in `web/src/sim/source.ts`, and `internal/web` routes match `ServerSource`. | Review only |
+| `cmd/wasm`'s `quorumSim` matches `QuorumSimApi` in `web/src/sim/source.ts`, and `internal/web` routes match `ServerSource`. | `internal/web/command_contract_test.go` |
 | Every theme provides what `Theme` requires. | Compiler (`tsc`) |
 | `Observer` implementations are safe for concurrent use and never block. | Review only |
 
