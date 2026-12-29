@@ -16,8 +16,8 @@ what enforces them"):
 - the routes in `internal/web/server.go` and `ServerSource` in the same
   TypeScript file.
 
-A name changed on one side compiles and passes CI, and the button then does
-nothing. Add a test that fails instead.
+A name changed in `source.ts`, or a `quorumSim` key changed in Go, compiles and
+passes CI, and the button then does nothing. Add a test that fails instead.
 
 Scope: a new Go test that reads the source files, as
 `internal/core/event_contract_test.go` does: Go files through `go/parser`, which
@@ -32,8 +32,8 @@ regular expressions that fail when they match nothing. It goes in
 2. The options that `start` reads with `opts.Get` equal the fields of
    `SourceOptions`.
 3. The `POST /api/...` routes in `NewServer` equal the paths that `ServerSource`
-   posts to, and its `EventSource` path is a `GET` route. The only route the
-   page does not use, `GET /api/config`, is listed in the test as an exception.
+   posts to, and its `EventSource` path is a `GET` route. The only `/api/`
+   route the page does not use, `GET /api/config`, is listed in the test as an exception.
 4. For each `POST` route, the JSON fields that the handler decodes equal the
    fields that `ServerSource` sends. A route without a body has none on either
    side.

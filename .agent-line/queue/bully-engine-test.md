@@ -13,9 +13,11 @@ seeds. Bully has only hand-written cases in `internal/core/bully`. Check Bully
 the same way: whatever members crash and whenever, the live members end up
 agreeing on the highest live ID.
 
-Scope: a new `internal/engine/bully_test.go`. It uses `bully.Protocol()`
-directly and does not need Bully in the registry. The latency range is that of
-`raftConfig`, 180 to 260 ms.
+Scope: a new `internal/engine/bully_test.go`, its golden file in
+`internal/engine/testdata/`, and in `raft_test.go` only the move of the golden
+comparison into a helper that both tests call. No code outside tests changes.
+The new test uses `bully.Protocol()` directly and does not need Bully in the
+registry. The latency range is that of `raftConfig`, 180 to 260 ms.
 
 ## Acceptance criteria
 
