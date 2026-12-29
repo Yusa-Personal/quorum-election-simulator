@@ -64,6 +64,9 @@ func Protocol() *protocol.Protocol {
 			{Name: TimerCoordinatorWait, MinMs: CoordinatorWaitMs, MaxMs: CoordinatorWaitMs},
 			{Name: TimerHeartbeat, MinMs: HeartbeatMs, MaxMs: HeartbeatMs, Periodic: true},
 		},
+		Roles:        []string{RoleFollower, RoleCandidate, RoleLeader},
+		MessageKinds: []string{KindElection, KindAnswer, KindCoordinator, KindHeartbeat},
+		Events:       []string{eventBecameFollower, eventElectionStarted, eventBecameLeader},
 		NewNode: func(id int, members []int) protocol.Node {
 			return NewNode(id, members)
 		},

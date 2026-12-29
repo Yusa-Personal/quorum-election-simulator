@@ -1104,3 +1104,21 @@ func TestSessionProtocol(t *testing.T) {
 		})
 	}
 }
+
+// A Bully session names its protocol, and its elections open the slow window.
+func TestBullyElectionSlowsClock(t *testing.T) {
+	t.Parallel()
+	log := &eventLog{}
+	s := New(Config{Members: 3, TimeScale: 1, Protocol: "bully"}, log.add)
+	s.Start()
+	defer s.Close()
+
+	if e := log.waitFor(t, "first quorum", isType(core.EventQuorumStarted)); e.Protocol != "bully" {
+		t.Errorf("quorum_started has protocol %q, want bully", e.Protocol)
+	}
+	first := log.indexFrom(t, 0, "first election_started", isType(core.EventElectionStarted))
+	next := log.indexFrom(t, first, "clock event", isType(core.EventClock))
+	if got, want := log.since(next)[0], slowClockEvent(false, 1, electionSlowdown, true); got != want {
+		t.Errorf("clock event after election_started = %+v, want %+v", got, want)
+	}
+}
