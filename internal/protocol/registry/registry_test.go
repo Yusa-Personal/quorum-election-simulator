@@ -28,8 +28,10 @@ func TestLookupUnknownNames(t *testing.T) {
 
 func TestNames(t *testing.T) {
 	names := Names()
-	if !slices.Contains(names, "raft") {
-		t.Errorf("Names() = %v, want raft in it", names)
+	for _, want := range []string{"bully", "raft"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("Names() = %v, want %s in it", names, want)
+		}
 	}
 	if !slices.Contains(names, Default) {
 		t.Errorf("Names() = %v, want Default %q in it", names, Default)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Anthya1104/quorum-election-cli/internal/core/bully"
 	"github.com/Anthya1104/quorum-election-cli/internal/core/raft"
 	"github.com/Anthya1104/quorum-election-cli/internal/protocol"
 	"github.com/Anthya1104/quorum-election-cli/internal/protocol/registry"
@@ -246,6 +247,15 @@ type contractSample struct {
 
 // contractSamples has one entry per protocol of the registry, by name.
 var contractSamples = map[string]contractSample{
+	"bully": {
+		messages: []protocol.Message{
+			{Type: bully.MsgElection},
+			{Type: bully.MsgAnswer},
+			{Type: bully.MsgCoordinator},
+			{Type: bully.MsgHeartbeat},
+		},
+		run: runBullyContract,
+	},
 	"raft": {
 		messages: []protocol.Message{
 			{Type: raft.MsgRequestVote, Payload: raft.RequestVoteArgs{}},
@@ -255,6 +265,15 @@ var contractSamples = map[string]contractSample{
 		},
 		run: runRaftContract,
 	},
+}
+
+// runBullyContract lets member 1 of three start an election, become coordinator without an
+// answer, and then follow member 2.
+func runBullyContract(newNode func(id int, members []int) protocol.Node) []protocol.Output {
+	node := newNode(1, []int{0, 1, 2})
+	outs := node.OnTimer(bully.TimerLeaderTimeout)
+	outs = append(outs, node.OnTimer(bully.TimerAnswerWait)...)
+	return append(outs, node.OnMessage(protocol.Message{From: 2, To: 1, Type: bully.MsgCoordinator})...)
 }
 
 // runRaftContract lets member 0 win an election with member 1's vote and lose its quorum,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 
@@ -109,6 +110,8 @@ type Member struct {
 
 	lastStatus protocol.Status // Last status sent to observer; guarded by mu
 
+	protocolName string // The protocol's name as the start line shows it, such as "Raft"
+
 	timerSpecs []protocol.TimerSpec // The protocol's timers; Run builds timers from them
 	// timers is the timer table, one entry per spec of timerSpecs. Run creates it under
 	// mu; afterwards it is used only under mu, except that the event loop reads the
@@ -145,13 +148,23 @@ func newProtocolMember(ctx context.Context, proto *protocol.Protocol, id int, ti
 		observer:  observer,
 		wg:        wg,
 
+		protocolName: displayName(proto.Name),
+
 		timerSpecs: proto.Timers,
 	}
 }
 
+// displayName is a protocol's name with its first letter in upper case.
+func displayName(name string) string {
+	if name == "" {
+		return ""
+	}
+	return strings.ToUpper(name[:1]) + name[1:]
+}
+
 func (m *Member) Run() {
 	defer m.wg.Done()
-	logrus.Infof("Member %d: Started Raft Node", m.ID)
+	logrus.Infof("Member %d: Started %s Node", m.ID, m.protocolName)
 
 	m.mu.Lock()
 	// Every timer is created stopped and stays stopped until the node sets it.

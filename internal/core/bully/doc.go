@@ -1,6 +1,6 @@
 // Package bully is the Bully election algorithm as a protocol.Node: crash-stop, with no
 // quorum, where the highest live ID becomes coordinator. It imports only
-// internal/protocol and is not registered with the runtime yet.
+// internal/protocol.
 //
 // A member that suspects the coordinator sends election to every higher ID. A higher
 // member that is alive replies answer and runs its own election; a coordinator
