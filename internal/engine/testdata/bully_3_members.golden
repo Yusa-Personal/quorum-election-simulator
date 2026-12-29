@@ -1,0 +1,78 @@
+0 0 timer_set timer="leader-timeout" duration=2397
+0 1 timer_set timer="leader-timeout" duration=1633
+0 2 timer_set timer="leader-timeout" duration=2573
+1633 1 timer_cancelled timer="leader-timeout"
+1633 1 notify event="election_started" peer=0 term=0 votes=0 failures=0 contacted=0 level=0 log="Member 1: Starting a Bully election"
+1633 1 message_sent from=1 to=2 type="Election" kind="election" term=0 granted=false latency=181
+1633 1 timer_set timer="answer-wait" duration=800
+1633 1 status id=1 role="Candidate" term=0 leader=-1 failures=0 halted=false
+1814 2 message_sent from=2 to=1 type="Answer" kind="answer" term=0 granted=false latency=236
+1814 2 timer_cancelled timer="leader-timeout"
+1814 2 notify event="election_started" peer=0 term=0 votes=0 failures=0 contacted=0 level=0 log="Member 2: Starting a Bully election"
+1814 2 timer_cancelled timer="leader-timeout"
+1814 2 notify event="became_leader" peer=0 term=0 votes=0 failures=0 contacted=0 level=0 log="Member 2: Became coordinator"
+1814 2 message_sent from=2 to=0 type="Coordinator" kind="coordinator" term=0 granted=false latency=224
+1814 2 message_sent from=2 to=1 type="Coordinator" kind="coordinator" term=0 granted=false latency=244
+1814 2 timer_set timer="heartbeat" duration=500
+1814 2 status id=2 role="Leader" term=0 leader=2 failures=0 halted=false
+2038 0 timer_set timer="leader-timeout" duration=2385
+2038 0 status id=0 role="Follower" term=0 leader=2 failures=0 halted=false
+2050 1 timer_cancelled timer="answer-wait"
+2050 1 timer_set timer="coordinator-wait" duration=1500
+2058 1 timer_cancelled timer="coordinator-wait"
+2058 1 notify event="became_follower" peer=0 term=0 votes=0 failures=0 contacted=0 level=0 log="Member 1: Following coordinator 2"
+2058 1 timer_set timer="leader-timeout" duration=1959
+2058 1 status id=1 role="Follower" term=0 leader=2 failures=0 halted=false
+2314 2 message_sent from=2 to=0 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=190
+2314 2 message_sent from=2 to=1 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=219
+2504 0 timer_set timer="leader-timeout" duration=1612
+2533 1 timer_set timer="leader-timeout" duration=2954
+2814 2 message_sent from=2 to=0 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=192
+2814 2 message_sent from=2 to=1 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=250
+3006 0 timer_set timer="leader-timeout" duration=1865
+3064 1 timer_set timer="leader-timeout" duration=2685
+3314 2 message_sent from=2 to=0 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=218
+3314 2 message_sent from=2 to=1 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=247
+3532 0 timer_set timer="leader-timeout" duration=1693
+3561 1 timer_set timer="leader-timeout" duration=2949
+3814 2 message_sent from=2 to=0 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=223
+3814 2 message_sent from=2 to=1 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=194
+4000 2 stopped
+4008 1 timer_set timer="leader-timeout" duration=1749
+4037 0 timer_set timer="leader-timeout" duration=2055
+5757 1 timer_cancelled timer="leader-timeout"
+5757 1 notify event="election_started" peer=0 term=0 votes=0 failures=0 contacted=0 level=0 log="Member 1: Starting a Bully election"
+5757 1 message_sent from=1 to=2 type="Election" kind="election" term=0 granted=false latency=248
+5757 1 timer_set timer="answer-wait" duration=800
+5757 1 status id=1 role="Candidate" term=0 leader=-1 failures=0 halted=false
+6092 0 timer_cancelled timer="leader-timeout"
+6092 0 notify event="election_started" peer=0 term=0 votes=0 failures=0 contacted=0 level=0 log="Member 0: Starting a Bully election"
+6092 0 message_sent from=0 to=1 type="Election" kind="election" term=0 granted=false latency=212
+6092 0 message_sent from=0 to=2 type="Election" kind="election" term=0 granted=false latency=198
+6092 0 timer_set timer="answer-wait" duration=800
+6092 0 status id=0 role="Candidate" term=0 leader=-1 failures=0 halted=false
+6304 1 message_sent from=1 to=0 type="Answer" kind="answer" term=0 granted=false latency=242
+6546 0 timer_cancelled timer="answer-wait"
+6546 0 timer_set timer="coordinator-wait" duration=1500
+6557 1 timer_cancelled timer="leader-timeout"
+6557 1 notify event="became_leader" peer=0 term=0 votes=0 failures=0 contacted=0 level=0 log="Member 1: Became coordinator"
+6557 1 message_sent from=1 to=0 type="Coordinator" kind="coordinator" term=0 granted=false latency=197
+6557 1 message_sent from=1 to=2 type="Coordinator" kind="coordinator" term=0 granted=false latency=213
+6557 1 timer_set timer="heartbeat" duration=500
+6557 1 status id=1 role="Leader" term=0 leader=1 failures=0 halted=false
+6754 0 timer_cancelled timer="coordinator-wait"
+6754 0 notify event="became_follower" peer=0 term=0 votes=0 failures=0 contacted=0 level=0 log="Member 0: Following coordinator 1"
+6754 0 timer_set timer="leader-timeout" duration=1733
+6754 0 status id=0 role="Follower" term=0 leader=1 failures=0 halted=false
+7057 1 message_sent from=1 to=0 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=243
+7057 1 message_sent from=1 to=2 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=233
+7300 0 timer_set timer="leader-timeout" duration=2960
+7557 1 message_sent from=1 to=0 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=212
+7557 1 message_sent from=1 to=2 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=243
+7769 0 timer_set timer="leader-timeout" duration=2046
+8057 1 message_sent from=1 to=0 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=243
+8057 1 message_sent from=1 to=2 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=197
+8300 0 timer_set timer="leader-timeout" duration=2061
+8557 1 message_sent from=1 to=0 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=216
+8557 1 message_sent from=1 to=2 type="Heartbeat" kind="heartbeat" term=0 granted=false latency=193
+8773 0 timer_set timer="leader-timeout" duration=2608

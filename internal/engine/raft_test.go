@@ -40,7 +40,13 @@ func TestGoldenTrace(t *testing.T) {
 	const path = "testdata/raft_3_members.golden"
 	cfg := raftConfig(3, 1, Stop{AtMs: 4000, Member: 0})
 	cfg.EndMs = 8000
-	got := mustRun(t, cfg).Encode()
+	checkGolden(t, path, mustRun(t, cfg))
+}
+
+// checkGolden compares trace with the golden file at path, which -update rewrites first.
+func checkGolden(t *testing.T, path string, trace Trace) {
+	t.Helper()
+	got := trace.Encode()
 	if *update {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)
