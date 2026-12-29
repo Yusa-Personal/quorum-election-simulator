@@ -36,7 +36,9 @@ Scope:
 
 1. `readme.md` documents `--protocol` and `?protocol=`: the accepted values, the
    default, what an unknown value does in each mode, that switching needs a
-   restart of the server or a reload of the page, and that v0.4.0 has neither.
+   restart of the server or a reload of the page. It names no release that has
+   `?protocol=` or Bully unless a tag contains it: v0.5.0 has `--protocol`, with
+   `raft` as the only value.
 2. It states Bully's rules as implemented in `internal/core/bully`: who starts an
    election, who answers, who becomes coordinator, and what a lower member's
    claim causes. The timer values are those in the code, and the pull request
