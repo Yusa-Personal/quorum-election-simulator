@@ -7,7 +7,7 @@ import { Sparkles } from "./scene/sparkles";
 import { Stage } from "./scene/stage";
 import { academy } from "./scenery/academy";
 import { standAt, type Theme } from "./scenery/kit";
-import { protocolView } from "./protocols/index";
+import { ownView, protocolView } from "./protocols/index";
 import { SimClock } from "./sim/clock";
 import type { Role, SimEvent } from "./sim/events";
 import { ServerSource, WasmSource, type SimSource } from "./sim/source";
@@ -48,7 +48,7 @@ function toggleLang() {
 const wasmMode = import.meta.env.MODE === "wasm";
 const timeScale = clampNumber(params.get("slowmo"), 1, 20, 3);
 const source: SimSource = wasmMode
-  ? new WasmSource({ members: clampNumber(params.get("members"), 1, 9, 5), timeScale })
+  ? new WasmSource({ members: clampNumber(params.get("members"), 1, 9, 5), timeScale, protocol: params.get("protocol") ?? undefined })
   : new ServerSource();
 
 // Ambient occlusion is the costliest pass: only on wide screens with a fine pointer (a cheap
@@ -112,7 +112,11 @@ let castReady = false;
 /** Shader warm-ups in flight. Frames are not drawn meanwhile, so no draw waits for a program link. */
 let warming = 0;
 
-const view = protocolView();
+/**
+ * What the page shows of the protocol. Each quorum_started names the one that runs; until the
+ * first, the static site goes by the parameter it passed on. A server ignores the parameter.
+ */
+let view = (wasmMode && ownView(params.get("protocol"))) || protocolView();
 const hud = new Hud(document.getElementById("hud")!, source.labelKey, view, {
   restart: (n) => source.restart(n),
   killLeader: () => {
@@ -140,7 +144,7 @@ function rebuild(n: number) {
   packets.clear();
   beginCast(shellCount(n, window.innerWidth, params.get("shells")));
   beans = Array.from({ length: n }, (_, id) => {
-    const bean = new Mochi(id, theme.memberLook);
+    const bean = new Mochi(id, view.memberTitleKey, theme.memberLook);
     theme.dress?.(bean);
     const [x, z] = standAt(theme, id, n);
     bean.root.position.set(x, 0, z);
@@ -181,8 +185,15 @@ function onEvent(e: SimEvent) {
     return;
   }
   if (state.apply(e, simClock.now)) {
-    if (castReady) rebuild(state.size);
+    const next = protocolView(e.protocol);
+    const changed = next.id !== view.id;
+    if (changed) {
+      view = next;
+      hud.setView(view);
+    }
+    if (castReady) rebuild(state.size); // With the view above, which the labels take their title from
     hud.log(t("log.newRound", { n: e.members }), "good");
+    if (changed && !ownView(view.id)) hud.log(t("log.noView", { protocol: view.name }));
     return;
   }
   if (!state.members[e.member]) return;
@@ -200,8 +211,8 @@ function onEvent(e: SimEvent) {
       break;
     }
     case "stopped":
-      // The halted line already said so.
-      if (state.members[e.member].halted) return;
+      // The halted line already said so, if the view has one.
+      if (state.members[e.member].halted && view.feed({ ...e, type: "halted" })) return;
       break;
   }
   const line = view.feed(e);

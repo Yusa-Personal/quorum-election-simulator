@@ -180,7 +180,8 @@ export class Mochi {
   /** Whether the leader wears the built-in crown; themes with their own headwear turn it off. */
   crownEnabled = true;
 
-  constructor(readonly id: number, look?: MemberLook) {
+  /** titleKey is the text of the label's title, which may use {id} and {term}. */
+  constructor(readonly id: number, private readonly titleKey: MessageKey, look?: MemberLook) {
     this.lampHeight = look?.lampHeight ?? 0.5;
     this.lampIntensity = look?.lampIntensity ?? 2;
 
@@ -411,7 +412,7 @@ export class Mochi {
     this.labelKey = key;
     this.label.className = `member-label ${shown.pose.toLowerCase()}`;
     this.label.innerHTML = `<span class="member-name">${m.id}</span><span class="member-role">${status}</span>`;
-    this.label.title = t("member.title", { id: m.id, term: m.term });
+    this.label.title = t(this.titleKey, { id: m.id, term: m.term });
   }
 
   private buildCrown() {

@@ -1,3 +1,4 @@
+import { MEMBER_LEGEND, leaderStat } from "./shared";
 import type { FeedLine, PacketStyleId, ProtocolView, RolePose, Stat } from "./types";
 
 // Mirror Roles and MessageKinds of raft.Protocol in internal/core/raft/protocol.go. The
@@ -8,19 +9,14 @@ export const MESSAGE_KINDS = ["request_vote", "vote_reply", "heartbeat", "heartb
 /** Raft leader election. */
 export const raft: ProtocolView = {
   id: "raft",
+  name: "Raft",
   subtitleKey: "raft.subtitle",
+  memberTitleKey: "member.title",
 
   stats(state): Stat[] {
-    const leader = state.leader;
     return [
       { id: "term", labelKey: "hud.stat.term", value: String(state.term) },
-      {
-        id: "leader",
-        labelKey: "hud.stat.leader",
-        value: leader ? { key: "member.name", params: { id: leader.id } } : state.aliveCount ? { key: "hud.leader.electing" } : "—",
-        crown: !!leader,
-        pending: !leader,
-      },
+      leaderStat(state),
       {
         id: "alive",
         labelKey: "hud.stat.alive",
@@ -32,10 +28,7 @@ export const raft: ProtocolView = {
   },
 
   legend: [
-    { column: "members", icon: "leader", key: "hud.legend.leader" },
-    { column: "members", icon: "candidate", key: "hud.legend.candidate" },
-    { column: "members", icon: "countdown", key: "hud.legend.countdown" },
-    { column: "members", icon: "down", key: "hud.legend.down" },
+    ...MEMBER_LEGEND,
     { column: "messages", icon: "ask", key: "raft.legend.requestVote" },
     { column: "messages", icon: "yes", key: "raft.legend.voteYes" },
     { column: "messages", icon: "no", key: "raft.legend.voteNo" },
