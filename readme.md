@@ -330,11 +330,17 @@ make build-quorum-election-linux-amd64
 Build outputs are placed in `bin/quorum-election/` alongside an empty `log/`
 directory. Targets support `windows`, `darwin`, and `linux` on `amd64` and
 `arm64`; Windows binaries use the `.exe` extension. Run `make web` first to
-embed the visualizer. From the repository root, run `make clean all VERSION=0.5.0`
-to rebuild all platforms with an explicit version. Without `VERSION`, builds
-use the version in [`internal/config/config.go`](internal/config/config.go).
-Running plain `make` only creates the output directory; use `make all` to build
-the binaries.
+embed the visualizer. To rebuild all platforms from scratch with an explicit
+version, run this from the repository root; `make clean` also deletes the built
+visualizer, so it comes before `make web`:
+
+```sh
+make clean && make web && make all VERSION=0.5.0
+```
+
+Without `VERSION`, builds use the version in
+[`internal/config/config.go`](internal/config/config.go). Running plain `make`
+only creates the output directory; use `make all` to build the binaries.
 
 ### Developing the front end
 
