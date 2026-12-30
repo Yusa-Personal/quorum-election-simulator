@@ -115,4 +115,8 @@ type Protocol struct {
 	DescribeMessage func(Message) MessageInfo
 	// Scenarios holds the situations a user can force, by name; nil means none.
 	Scenarios map[string]Scenario
+	// FreshRevive says that a stopped member may come back with a new Node that remembers
+	// nothing. It must stay false for a protocol whose safety rests on what a member
+	// remembers, such as its vote in a Raft term.
+	FreshRevive bool
 }

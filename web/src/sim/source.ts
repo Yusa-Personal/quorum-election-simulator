@@ -8,6 +8,8 @@ export interface SimSource {
   readonly labelKey: SourceLabelKey;
   connect(onEvent: (e: SimEvent) => void, onStatus: (connected: boolean) => void): Promise<void>;
   kill(id: number): void;
+  /** Starts a stopped member again; nothing happens when the protocol does not allow it. */
+  revive(id: number): void;
   restart(members?: number): void;
   pause(): void;
   resume(): void;
@@ -37,6 +39,10 @@ export class ServerSource implements SimSource {
 
   kill(id: number) {
     void post("/api/kill", { id });
+  }
+
+  revive(id: number) {
+    void post("/api/revive", { id });
   }
 
   restart(members?: number) {
@@ -79,6 +85,7 @@ async function post(path: string, body?: unknown) {
 interface QuorumSimApi {
   start(opts: SourceOptions, onEvent: (json: string) => void): void;
   kill(id: number): void;
+  revive(id: number): void;
   restart(members: number): void;
   pause(): void;
   resume(): void;
@@ -122,6 +129,10 @@ export class WasmSource implements SimSource {
 
   kill(id: number) {
     this.api?.kill(id);
+  }
+
+  revive(id: number) {
+    this.api?.revive(id);
   }
 
   restart(members?: number) {

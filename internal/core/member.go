@@ -107,6 +107,7 @@ type Member struct {
 	notifier  QuorumEventNotifier
 	observer  Observer
 	wg        *sync.WaitGroup
+	done      chan struct{} // Closed when Run returns
 
 	lastStatus protocol.Status // Last status sent to observer; guarded by mu
 
@@ -147,6 +148,7 @@ func newProtocolMember(ctx context.Context, proto *protocol.Protocol, id int, ti
 		notifier:  notifier,
 		observer:  observer,
 		wg:        wg,
+		done:      make(chan struct{}),
 
 		protocolName: displayName(proto.Name),
 
@@ -164,6 +166,7 @@ func displayName(name string) string {
 
 func (m *Member) Run() {
 	defer m.wg.Done()
+	defer close(m.done)
 	logrus.Infof("Member %d: Started %s Node", m.ID, m.protocolName)
 
 	m.mu.Lock()

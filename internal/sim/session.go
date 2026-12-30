@@ -317,6 +317,18 @@ func (s *Session) Kill(id int) {
 	}
 }
 
+// Revive starts a stopped member again with fresh state (core.Quorum.ReviveMember). It works
+// while paused: the member's timers wait for Resume. It does nothing before the first
+// cluster exists, when the protocol does not allow it, or when the member cannot be revived.
+func (s *Session) Revive(id int) {
+	s.mu.Lock()
+	q := s.quorum
+	s.mu.Unlock()
+	if q != nil {
+		q.ReviveMember(id)
+	}
+}
+
 // SplitVote makes two members of the current cluster time out together, so both become
 // candidates for the same term (core.Quorum.SplitVote). It works while paused: both start
 // at once and their vote requests wait in flight until Resume. It does nothing before the

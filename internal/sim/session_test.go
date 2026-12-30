@@ -1122,3 +1122,80 @@ func TestBullyElectionSlowsClock(t *testing.T) {
 		t.Errorf("clock event after election_started = %+v, want %+v", got, want)
 	}
 }
+
+// startRevivable starts a session of three members and waits until member 2, the highest,
+// leads under Bully, or any member under Raft.
+func startRevivable(t *testing.T, proto string) (*Session, *eventLog) {
+	t.Helper()
+	log := &eventLog{}
+	s := New(Config{Members: 3, TimeScale: 1, Protocol: proto}, log.add)
+	s.Revive(1) // Before Start: no cluster yet
+	if got := log.len(); got != 0 {
+		t.Fatalf("Revive before Start emitted %d events: %+v", got, log.since(0))
+	}
+	s.Start()
+	t.Cleanup(s.Close)
+	log.waitFor(t, "a leader", func(e core.Event) bool {
+		return e.Type == core.EventBecameLeader && (proto != "bully" || e.Member == 2)
+	})
+	return s, log
+}
+
+func isMember(typ core.EventType, id int) func(core.Event) bool {
+	return func(e core.Event) bool { return e.Type == typ && e.Member == id }
+}
+
+// Revive brings a stopped Bully member back; the highest one leads again.
+func TestReviveBullyMember(t *testing.T) {
+	t.Parallel()
+	s, log := startRevivable(t, "bully")
+	from := log.len()
+	s.Kill(2)
+	log.waitFrom(t, from, "member 2 stopped", isMember(core.EventStopped, 2))
+	log.waitFrom(t, from, "member 1 leading", isMember(core.EventBecameLeader, 1))
+
+	from = log.len()
+	s.Revive(2)
+	revived := log.indexFrom(t, from, "member 2 revived", isMember(core.EventRevived, 2))
+	log.waitFrom(t, revived, "member 2 leading again", isMember(core.EventBecameLeader, 2))
+}
+
+// A member revived while paused is alive at once, and its timer runs after Resume.
+func TestReviveWhilePaused(t *testing.T) {
+	t.Parallel()
+	s, log := startRevivable(t, "bully")
+	s.Pause()
+	s.Kill(2)
+	from := log.len()
+	s.Revive(2)
+	revived := log.indexFrom(t, from, "member 2 revived", isMember(core.EventRevived, 2))
+	log.waitFrom(t, revived, "member 2's timer", isMember(core.EventElectionTimer, 2))
+	if st := s.Snapshot()[3]; st.Member != 2 || !st.Alive || st.Role != "Follower" {
+		t.Errorf("status of the revived member while paused: %+v, want a live Follower", st)
+	}
+	time.Sleep(300 * time.Millisecond)
+	for _, e := range log.since(revived) {
+		if e.Type == core.EventElectionStarted && e.Member == 2 {
+			t.Errorf("the revived member started an election while paused: %+v", e)
+		}
+	}
+
+	resumed := log.len()
+	s.Resume()
+	log.waitFrom(t, resumed, "member 2 leading again", isMember(core.EventBecameLeader, 2))
+}
+
+// Under Raft Revive does nothing, and Kill still works as before.
+func TestReviveDoesNothingUnderRaft(t *testing.T) {
+	t.Parallel()
+	s, log := startRevivable(t, "raft")
+	s.Kill(1)
+	s.Revive(1)
+	time.Sleep(300 * time.Millisecond)
+	if n := log.count(isType(core.EventRevived)); n != 0 {
+		t.Errorf("%d revived events under Raft, want none", n)
+	}
+	if st := s.Snapshot()[2]; st.Member != 1 || st.Alive {
+		t.Errorf("status of the stopped member after Revive: %+v, want it down", st)
+	}
+}

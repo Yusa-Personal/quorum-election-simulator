@@ -5,6 +5,7 @@
 //
 //	quorumSim.start({members, timeScale, protocol}, onEvent) // onEvent receives one JSON string per event
 //	quorumSim.kill(id)
+//	quorumSim.revive(id)                           // Starts a stopped member again, if the protocol allows it
 //	quorumSim.restart(members)                     // 0 keeps the current size
 //	quorumSim.pause()
 //	quorumSim.resume()
@@ -63,8 +64,8 @@ func main() {
 					// SetAutoSlow), and when the slow window opens or ends (openWindow,
 					// endWindowIfDue, run). A synchronous call from onEvent to a quorumSim
 					// function whose Session method takes s.mu (pause, resume, setTimeScale,
-					// setAutoSlow, restart) would then deadlock; kill and splitVote are safe
-					// because they run on a goroutine. JavaScript should defer such calls
+					// setAutoSlow, restart) would then deadlock; kill, revive and splitVote are
+					// safe because they run on a goroutine. JavaScript should defer such calls
 					// until onEvent returns, for example with queueMicrotask or setTimeout.
 					onEvent.Invoke(string(data))
 				}
@@ -77,6 +78,15 @@ func main() {
 				// KillMember logs and locks; run it off the JS callback.
 				id := args[0].Int()
 				go session.Kill(id)
+			}
+			return nil
+		}),
+		"revive": js.FuncOf(func(this js.Value, args []js.Value) any {
+			if session != nil && len(args) > 0 {
+				// ReviveMember locks and waits for the stopped member's goroutine; run it off
+				// the JS callback, like kill.
+				id := args[0].Int()
+				go session.Revive(id)
 			}
 			return nil
 		}),

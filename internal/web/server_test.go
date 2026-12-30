@@ -428,3 +428,57 @@ func TestEventStreamProtocol(t *testing.T) {
 	}
 	started("live", 5)
 }
+
+// POST /api/revive starts a stopped member again under Bully, and refuses a bad body.
+func TestRevive(t *testing.T) {
+	hub := NewHub()
+	session := sim.New(sim.Config{Members: 3, TimeScale: 1, Protocol: "bully"}, hub.Publish)
+	session.Start()
+	srv := httptest.NewServer(NewServer(session, hub))
+	t.Cleanup(func() {
+		srv.Close()
+		session.Close()
+	})
+	post := func(path, body string, want int) {
+		t.Helper()
+		resp, err := http.Post(srv.URL+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("POST %s %q = %d, want %d", path, body, resp.StatusCode, want)
+		}
+	}
+	alive := func() bool {
+		t.Helper()
+		snap := session.Snapshot()
+		if len(snap) != 5 {
+			t.Fatalf("Snapshot() = %+v, want quorum_started, 3 statuses and the clock", snap)
+		}
+		return snap[2].Alive // Member 1
+	}
+	for deadline := time.Now().Add(5 * time.Second); len(session.Snapshot()) != 5; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first cluster did not start")
+		}
+	}
+
+	// The session shows its cluster just before it starts it, and a revive needs the start.
+	time.Sleep(50 * time.Millisecond)
+	post("/api/kill", `{"id": 1}`, http.StatusNoContent)
+	if alive() {
+		t.Fatal("member 1 is alive after /api/kill")
+	}
+	for _, body := range []string{``, `{}`, `nope`, `{"id": "1"}`} {
+		post("/api/revive", body, http.StatusBadRequest)
+	}
+	if alive() {
+		t.Error("a refused body revived member 1")
+	}
+	post("/api/revive", `{"id": 1}`, http.StatusNoContent)
+	if !alive() {
+		t.Error("member 1 is not alive after /api/revive")
+	}
+	post("/api/revive", `{"id": 9}`, http.StatusNoContent) // Unknown: nothing to do, as for kill
+}
