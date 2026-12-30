@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 // web-hud.test.mjs does; ts-resolve.mjs must run before the dynamic imports.
 import './ts-resolve.mjs';
 
-const { protocolView } = await import('../web/src/protocols/index.ts');
+const { ownView, protocolView } = await import('../web/src/protocols/index.ts');
 const { raft } = await import('../web/src/protocols/raft.ts');
 const { ClusterState } = await import('../web/src/sim/state.ts');
 const { t, setLang } = await import('../web/src/i18n/index.ts');
@@ -45,10 +45,100 @@ function cluster(n, changes = {}) {
   return state;
 }
 
-test('protocolView finds Raft by id and falls back to it', () => {
+/** The cells of a view as [id, label, value, marks], in the current language. */
+const cells = (view, state) =>
+  view.stats(state).map(({ id, labelKey, value, crown, pending, warn }) => [
+    id, t(labelKey), typeof value === 'string' ? value : t(value.key, value.params),
+    [crown && 'crown', pending && 'pending', warn && 'warn'].filter(Boolean).join(' '),
+  ]);
+
+test('protocolView finds Raft by id, and gives Raft without an id', () => {
   assert.equal(protocolView('raft'), raft);
   assert.equal(protocolView(), raft);
-  assert.equal(protocolView('no-such-protocol'), raft);
+});
+
+test('protocolView gives an unknown id the neutral view, named by the id', () => {
+  // The last one is a name every plain object has.
+  for (const id of ['no-such-protocol', 'Raft', 'constructor']) {
+    const view = protocolView(id);
+    assert.notEqual(view, raft, id);
+    assert.deepEqual([view.id, view.name], [id, id]);
+  }
+});
+
+test('ownView finds only a view made for the protocol', () => {
+  assert.equal(ownView('raft'), raft);
+  for (const id of ['no-such-protocol', '', null, undefined]) assert.equal(ownView(id), undefined, String(id));
+});
+
+const neutral = protocolView('no-such-protocol');
+
+test('neutral stats: the leader and the running count, which is never marked', () => {
+  const down = { alive: false };
+  assert.deepEqual(cells(neutral, cluster(5, { 2: { role: 'Leader', term: 3 } })), [
+    ['leader', '隊長 Leader', '成員 2', 'crown'],
+    ['alive', '運作中', '5 / 5', ''],
+  ]);
+  assert.deepEqual(inLang('en', () => cells(neutral, cluster(3, { 0: down, 1: down }))), [
+    ['leader', 'Leader', 'Electing…', 'pending'],
+    ['alive', 'Running', '1 / 3', ''],
+  ]);
+  assert.deepEqual(cells(neutral, cluster(1, { 0: down })), [
+    ['leader', '隊長 Leader', '—', 'pending'],
+    ['alive', '運作中', '0 / 1', ''],
+  ]);
+});
+
+test('neutral poses: any role but Leader and Candidate is a follower', () => {
+  // role: [pose, zh-Hant label, en label]
+  const poses = {
+    Leader: ['leader', '隊長', 'Leader'],
+    Candidate: ['candidate', '候選人', 'Candidate'],
+    Follower: ['follower', '追隨者', 'Follower'],
+    NoSuchRole: ['follower', '追隨者', 'Follower'],
+    '': ['follower', '追隨者', 'Follower'],
+  };
+  for (const [role, [pose, zh, en]] of Object.entries(poses)) {
+    const shown = neutral.pose(role);
+    assert.equal(shown.pose, pose, role);
+    assert.equal(t(shown.labelKey), zh, role);
+    assert.equal(inLang('en', () => t(shown.labelKey)), en, role);
+  }
+});
+
+test('neutral packets always have the neutral style', () => {
+  for (const kind of ['request_vote', 'vote_reply', 'heartbeat', 'no-such-kind', '']) {
+    for (const granted of [false, true]) assert.equal(neutral.packetStyle(kind, granted), 'neutral', kind);
+  }
+});
+
+test('neutral feed: text without a term or votes, and null for every other event type', () => {
+  const logged = {
+    election_started: ['info', '成員 1 發起選舉', 'Member 1 starts an election'],
+    became_leader: ['good', '成員 1 成為隊長', 'Member 1 becomes leader'],
+    stopped: ['bad', '成員 1 下線', 'Member 1 went down'],
+    quorum_ended: ['bad', '所有成員都停了，稍後自動重新開局', 'All members have stopped; a new round starts shortly'],
+  };
+  for (const type of [...Object.keys(LOGGED), ...SILENT]) {
+    const line = neutral.feed(event(type));
+    if (!(type in logged)) {
+      assert.equal(line, null, type);
+      continue;
+    }
+    const [tone, zh, en] = logged[type];
+    assert.equal(line.tone, tone, type);
+    assert.equal(t(line.key, line.params), zh, type);
+    assert.equal(inLang('en', () => t(line.key, line.params)), en, type);
+  }
+});
+
+test('neutral view: member states and one message in the legend, no split vote, titles without a term', () => {
+  assert.deepEqual(neutral.legend.map(({ column, icon }) => [column, icon]), [
+    ['members', 'leader'], ['members', 'candidate'], ['members', 'countdown'], ['members', 'down'], ['messages', 'no'],
+  ]);
+  assert.equal(neutral.scenarios.splitVote.offered, false);
+  assert.equal(t(neutral.memberTitleKey, { id: 2, term: 3 }), '成員 2');
+  assert.equal(t(raft.memberTitleKey, { id: 2, term: 3 }), '成員 2 · Term 3');
 });
 
 test('Raft feed: the text, parameters and tone of each logged event', () => {
@@ -84,11 +174,7 @@ test('Raft offers a split vote exactly when two members can be paired', () => {
 });
 
 test('Raft stats: cells, values and marks', () => {
-  const show = (state) =>
-    raft.stats(state).map(({ id, labelKey, value, crown, pending, warn }) => [
-      id, t(labelKey), typeof value === 'string' ? value : t(value.key, value.params),
-      [crown && 'crown', pending && 'pending', warn && 'warn'].filter(Boolean).join(' '),
-    ]);
+  const show = (state) => cells(raft, state);
   assert.deepEqual(show(cluster(5, { 2: { role: 'Leader', term: 3 } })), [
     ['term', '任期 Term', '3', ''],
     ['leader', '隊長 Leader', '成員 2', 'crown'],

@@ -72,7 +72,7 @@ const members: MemberState[] = roles.map((r, id) => ({
 await loadCatModel();
 beginCast(shellCount(members.length, window.innerWidth, params.get("shells")));
 const mochis = members.map((m, i) => {
-  const mochi = new Mochi(m.id, theme.memberLook);
+  const mochi = new Mochi(m.id, view.memberTitleKey, theme.memberLook);
   theme.dress?.(mochi);
   theme.onRole?.(mochi, m.alive ? view.pose(m.role) : DOWN);
   const [x, z] = standAt(theme, i, members.length);

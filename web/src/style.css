@@ -262,6 +262,13 @@ html[lang="en"] .btn {
 
 .stats {
   display: grid;
+  /* One equal column per cell, however many the protocol's view has */
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+/* Four cells are tight: the short first one (a term) gives room to the leader's */
+.stats:has(> :nth-child(4)) {
   grid-template-columns: 0.8fr 1.2fr 1fr 1fr;
 }
 

@@ -49,7 +49,11 @@ export interface RolePose {
 /** What the page shows for one protocol. It holds dictionary keys, never resolved text. */
 export interface ProtocolView {
   id: string;
+  /** The protocol's name, the same in every language. */
+  name: string;
   subtitleKey: MessageKey;
+  /** The title of a member's label; its text may use {id} and {term}. */
+  memberTitleKey: MessageKey;
   /** The stat cells for a state. Their ids, order and labels are the same for every state. */
   stats(state: ClusterState): Stat[];
   legend: readonly LegendEntry[];
@@ -59,12 +63,14 @@ export interface ProtocolView {
   packetStyle(kind: string, granted: boolean): PacketStyleId;
   pose(role: Role): RolePose;
   scenarios: {
-    splitVote: {
-      offered: boolean;
-      key: MessageKey;
-      titleKey: MessageKey;
-      /** Whether the scenario can run in this state. */
-      canRun(state: ClusterState): boolean;
-    };
+    splitVote:
+      | {
+          offered: true;
+          key: MessageKey;
+          titleKey: MessageKey;
+          /** Whether the scenario can run in this state. */
+          canRun(state: ClusterState): boolean;
+        }
+      | { offered: false };
   };
 }
