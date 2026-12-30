@@ -1,5 +1,5 @@
 /** The looks a packet can have, named for what is drawn; `neutral` is a message of unknown meaning. */
-export const PACKET_STYLES = ["letter", "heart", "pebble", "dot", "small-dot", "neutral"] as const;
+export const PACKET_STYLES = ["letter", "heart", "crown", "pebble", "dot", "small-dot", "neutral"] as const;
 
 export type PacketStyle = (typeof PACKET_STYLES)[number];
 

@@ -13,6 +13,20 @@ export function heartGeometry() {
   return normalize(new THREE.ExtrudeGeometry(s, extrude));
 }
 
+/** A soft, puffy crown with three points, seen from the front, about 1 unit across and centered on the origin. */
+export function crownBadgeGeometry() {
+  const s = new THREE.Shape();
+  s.moveTo(-0.75, -0.6);
+  s.lineTo(-1, 0.45);
+  s.lineTo(-0.45, 0);
+  s.lineTo(0, 0.75);
+  s.lineTo(0.45, 0);
+  s.lineTo(1, 0.45);
+  s.lineTo(0.75, -0.6);
+  s.closePath();
+  return normalize(new THREE.ExtrudeGeometry(s, extrude));
+}
+
 /** A cylinder whose top and bottom edges are rounded by bevel, centered on the origin. */
 export function roundedCylinder(radius: number, height: number, bevel: number, segments = 64) {
   const pts: THREE.Vector2[] = [];

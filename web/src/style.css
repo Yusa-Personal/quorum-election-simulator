@@ -396,6 +396,13 @@ html[lang="en"] .btn {
   flex: 1;
 }
 
+/* In a full row the empty spacer gives up most of its two gaps, so that a long stop button ends inside the card; with room to spare nothing moves */
+@media (min-width: 641px) {
+  .spacer {
+    margin: 0 -5px;
+  }
+}
+
 .ctl-label {
   font-size: 11.5px;
   letter-spacing: 0.04em;
@@ -720,6 +727,7 @@ h2 {
 .ico-down svg { stroke: var(--grey); stroke-dasharray: 2.6 2.4; }
 .ico-ask svg { stroke: #b8923f; }
 .ico-yes svg { fill: #d99aa5; }
+.ico-crown svg { fill: #e0bd6c; stroke: #e0bd6c; }
 .ico-no svg { fill: var(--grey); }
 .ico-beat svg { fill: #86bfae; stroke: #86bfae; }
 

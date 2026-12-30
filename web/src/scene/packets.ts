@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { packetStyle, type PacketStyle } from "./packet-style";
 import { palette } from "./palette";
-import { heartGeometry } from "./shapes";
+import { crownBadgeGeometry, heartGeometry } from "./shapes";
 
 interface Style {
   make: () => THREE.Object3D;
@@ -42,11 +42,13 @@ export class PacketSystem {
     const envelope = new RoundedBoxGeometry(0.26, 0.18, 0.05, 2, 0.022);
     const seal = new THREE.CircleGeometry(0.035, 16);
     const heart = heartGeometry();
+    const crown = crownBadgeGeometry();
     const dot = new THREE.SphereGeometry(1, 16, 12);
     const mats = {
       envelope: matte(palette.envelope, 0.05),
       seal: matte(palette.seal),
       yes: matte(palette.voteYes, 0.08),
+      crown: matte(palette.crown, 0.12),
       no: matte(palette.voteNo),
       beat: matte(palette.heartbeat, 0.25),
       reply: new THREE.MeshBasicMaterial({ color: palette.heartbeatReply, transparent: true, opacity: 0.7 }),
@@ -75,6 +77,7 @@ export class PacketSystem {
         faceCamera: true,
       },
       heart: { make: mesh(heart, mats.yes, 0.13), duration: 0.8, arc: 0.2, faceCamera: true },
+      crown: { make: mesh(crown, mats.crown, 0.15), duration: 0.8, arc: 0.2, faceCamera: true },
       pebble: { make: mesh(dot, mats.no, [0.07, 0.045, 0.07]), duration: 0.8, arc: 0.16, faceCamera: false },
       dot: { make: mesh(dot, mats.beat, 0.055), duration: 0.6, arc: 0.1, faceCamera: false },
       "small-dot": { make: mesh(dot, mats.reply, 0.032), duration: 0.5, arc: 0.07, faceCamera: false },

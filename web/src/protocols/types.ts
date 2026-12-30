@@ -11,7 +11,7 @@ export interface TextRef {
 /** One cell of the title card. */
 export interface Stat {
   /** The HUD's name for the cell. */
-  id: "term" | "leader" | "alive" | "majority";
+  id: "term" | "leader" | "highest" | "alive" | "majority";
   labelKey: MessageKey;
   /** A plain string reads the same in every language, such as a number. */
   value: string | TextRef;
@@ -27,7 +27,7 @@ export interface Stat {
 export interface LegendEntry {
   column: "members" | "messages";
   /** The HUD's name for the icon. */
-  icon: "leader" | "candidate" | "countdown" | "down" | "ask" | "yes" | "no" | "beat";
+  icon: "leader" | "candidate" | "countdown" | "down" | "ask" | "yes" | "no" | "crown" | "beat";
   key: MessageKey;
 }
 
@@ -38,7 +38,7 @@ export interface FeedLine {
 }
 
 /** What a message in flight looks like. */
-export type PacketStyleId = "letter" | "heart" | "pebble" | "dot" | "small-dot" | "neutral";
+export type PacketStyleId = "letter" | "heart" | "crown" | "pebble" | "dot" | "small-dot" | "neutral";
 
 /** How a live member shows its role: the pose of its cat and the label under its name. */
 export interface RolePose {
@@ -54,6 +54,8 @@ export interface ProtocolView {
   subtitleKey: MessageKey;
   /** The title of a member's label; its text may use {id} and {term}. */
   memberTitleKey: MessageKey;
+  /** The label of the button that stops the leader. */
+  stopLeaderKey: MessageKey;
   /** The stat cells for a state. Their ids, order and labels are the same for every state. */
   stats(state: ClusterState): Stat[];
   legend: readonly LegendEntry[];

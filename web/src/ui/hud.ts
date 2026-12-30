@@ -21,7 +21,7 @@ interface HudText {
 
 /** One stat cell; `id` is also its data-k name. */
 interface HudStat {
-  id: "term" | "leader" | "alive" | "majority";
+  id: "term" | "leader" | "highest" | "alive" | "majority";
   labelKey: MessageKey;
   value: string | HudText;
   crown?: boolean;
@@ -40,6 +40,8 @@ export interface HudView {
   /** The protocol's name, shown as it is in every language. */
   name: string;
   subtitleKey: MessageKey;
+  /** The label of the button that stops the leader. */
+  stopLeaderKey: MessageKey;
   /** The stat cells for a state; their ids, order and labels never change. */
   stats(state: ClusterState): HudStat[];
   legend: readonly HudLegendEntry[];
@@ -73,6 +75,8 @@ const envelope = svg(
 const heart = svg(
   `<path d="M12 19.5s-6.6-4-8.3-8C2.4 8.4 4.2 5.5 7.2 5.5c1.9 0 3.1 1 3.8 2.1h2c.7-1.1 1.9-2.1 3.8-2.1 3 0 4.8 2.9 3.5 6-1.7 4-8.3 8-8.3 8z"/>`,
 );
+// One soft shape without a base line, as the crown packet, so it differs from the leader's crown.
+const smallCrown = svg(`<path d="M7 17h10l1.4-7-3.6 2.6L12 7.5l-2.8 5.1L5.6 10z" stroke-width="2" stroke-linejoin="round"/>`);
 const dot = svg(`<circle cx="12" cy="12" r="5"/>`);
 const hollow = svg(`<circle cx="12" cy="12" r="5" fill="none" stroke-width="1.6"/>`);
 const pulse = svg(`<circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="1.3" opacity=".6"/>`);
@@ -87,6 +91,7 @@ const LEGEND_ICONS = {
   ask: ["ask", envelope],
   yes: ["yes", heart],
   no: ["no", dot],
+  crown: ["crown", smallCrown],
   beat: ["beat", pulse],
 } as const;
 
@@ -169,7 +174,7 @@ export class Hud {
           </div>
           <span class="spacer"></span>
           <button type="button" class="btn" data-action="restart">${t("hud.restart")}</button>
-          <button type="button" class="btn btn-primary" data-action="kill-leader">${t("hud.killLeader")}</button>
+          <button type="button" class="btn btn-primary" data-action="kill-leader"></button>
         </div>
         <div class="controls">
           <span class="ctl-label" aria-hidden="true">${t("hud.speed.label")}</span>
@@ -269,6 +274,7 @@ export class Hud {
     const labels = [...this.stats.querySelectorAll("dt")];
     this.viewTexts = [
       [this.subtitle, null, () => t(view.subtitleKey)],
+      [this.killLeaderBtn, null, () => t(view.stopLeaderKey)],
       ...stats.map((s, i): BoundText => [labels[i], null, () => t(s.labelKey)]),
     ];
 
@@ -315,7 +321,6 @@ export class Hud {
     attr(membersGroup, "aria-label", "hud.members.group");
     for (const b of this.sizeButtons) attr(b, "aria-label", "hud.members.choice", { n: Number(b.dataset.n) });
     text(one('[data-action="restart"]'), "hud.restart");
-    text(this.killLeaderBtn, "hud.killLeader");
     text(speedLabel, "hud.speed.label");
     attr(speedGroup, "aria-label", "hud.speed.group");
     text(this.autoSlowBtn, "hud.autoSlow");

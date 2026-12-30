@@ -12,6 +12,7 @@ export const raft: ProtocolView = {
   name: "Raft",
   subtitleKey: "raft.subtitle",
   memberTitleKey: "member.title",
+  stopLeaderKey: "hud.killLeader",
 
   stats(state): Stat[] {
     return [

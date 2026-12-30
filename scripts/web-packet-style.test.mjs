@@ -7,6 +7,7 @@ import './ts-resolve.mjs';
 import { PACKET_STYLES, packetStyle } from '../web/src/scene/packet-style.ts';
 
 const { raft } = await import('../web/src/protocols/raft.ts');
+const { MESSAGE_KINDS, bully } = await import('../web/src/protocols/bully.ts');
 
 // kind: [style when not granted, style when granted]
 const STYLES = {
@@ -41,4 +42,17 @@ test('the scene knows every style Raft uses, and draws an unknown style id as ne
   for (const id of [...Object.values(STYLES).flat(), 'neutral']) assert.equal(packetStyle(id), id);
   for (const id of UNKNOWN) assert.equal(packetStyle(id), 'neutral', id);
   assert.ok(PACKET_STYLES.includes('neutral'));
+});
+
+test('Bully maps its four kinds to four distinct styles that the scene knows', () => {
+  const styles = { election: 'letter', answer: 'heart', coordinator: 'crown', heartbeat: 'dot' };
+  assert.deepEqual(Object.keys(styles), MESSAGE_KINDS);
+  assert.equal(new Set(Object.values(styles)).size, 4);
+  for (const granted of [false, true]) {
+    for (const [kind, style] of Object.entries(styles)) {
+      assert.equal(bully.packetStyle(kind, granted), style, kind);
+      assert.equal(packetStyle(style), style, kind);
+    }
+    for (const kind of [...UNKNOWN, 'request_vote']) assert.equal(bully.packetStyle(kind, granted), 'neutral', kind);
+  }
 });

@@ -7,6 +7,7 @@ import './ts-resolve.mjs';
 
 const { ownView, protocolView } = await import('../web/src/protocols/index.ts');
 const { raft } = await import('../web/src/protocols/raft.ts');
+const { MESSAGE_KINDS, bully } = await import('../web/src/protocols/bully.ts');
 const { ClusterState } = await import('../web/src/sim/state.ts');
 const { t, setLang } = await import('../web/src/i18n/index.ts');
 
@@ -189,4 +190,92 @@ test('Raft stats: cells, values and marks', () => {
     ['majority', 'Majority', '2 votes', ''],
   ]);
   assert.equal(show(cluster(1, { 0: down }))[1][2], '—');
+});
+
+/** A key's text as [zh-Hant, en]. */
+const both = (key, params) => [t(key, params), inLang('en', () => t(key, params))];
+
+test('protocolView and ownView find Bully by id', () => {
+  assert.equal(protocolView('bully'), bully);
+  assert.equal(ownView('bully'), bully);
+});
+
+test('Bully stats: the coordinator, the highest live ID and the running count, which is never marked', () => {
+  const down = { alive: false };
+  assert.deepEqual(cells(bully, cluster(5, { 4: { role: 'Leader' } })), [
+    ['leader', '協調者', '成員 4', 'crown'],
+    ['highest', '最高存活編號', '4', ''],
+    ['alive', '運作中', '5 / 5', ''],
+  ]);
+  // The stopped coordinator keeps its role, and does not count.
+  assert.deepEqual(inLang('en', () => cells(bully, cluster(5, { 0: down, 1: down, 3: down, 4: { ...down, role: 'Leader' } }))), [
+    ['leader', 'Coordinator', 'Electing…', 'pending'],
+    ['highest', 'Highest live ID', '2', ''],
+    ['alive', 'Running', '1 / 5', ''],
+  ]);
+  // Member 0 is a live member like any other.
+  assert.equal(cells(bully, cluster(2, { 1: down }))[1][2], '0');
+  for (const state of [cluster(2, { 0: down, 1: down }), new ClusterState()]) {
+    assert.deepEqual(cells(bully, state).slice(0, 2).map((c) => c[2]), ['—', '—']);
+  }
+});
+
+test('Bully poses: the pose and the label of each role', () => {
+  const poses = {
+    Leader: ['leader', '協調者', 'Coordinator'],
+    Candidate: ['candidate', '選舉中', 'Electing'],
+    Follower: ['follower', '成員', 'Member'],
+    NoSuchRole: ['follower', '成員', 'Member'],
+  };
+  for (const [role, [pose, ...texts]] of Object.entries(poses)) {
+    const shown = bully.pose(role);
+    assert.equal(shown.pose, pose, role);
+    assert.deepEqual(both(shown.labelKey), texts, role);
+  }
+});
+
+test('Bully feed: the text and tone of each logged event, and null for every other type', () => {
+  const logged = {
+    election_started: ['info', '成員 1 發起選舉', 'Member 1 starts an election'],
+    became_leader: ['good', '成員 1 成為協調者', 'Member 1 becomes coordinator'],
+    became_follower: ['info', '成員 1 接受協調者', 'Member 1 accepts the coordinator'],
+    stopped: ['bad', '成員 1 下線', 'Member 1 went down'],
+    quorum_ended: ['bad', '所有成員都停了，稍後自動重新開局', 'All members have stopped; a new round starts shortly'],
+  };
+  for (const type of [...Object.keys(LOGGED), ...SILENT]) {
+    const line = bully.feed(event(type));
+    if (!(type in logged)) {
+      assert.equal(line, null, type);
+      continue;
+    }
+    const [tone, ...texts] = logged[type];
+    assert.equal(line.tone, tone, type);
+    assert.deepEqual(both(line.key, line.params), texts, type);
+  }
+});
+
+test('Bully legend: four member states, and one distinct icon per message kind', () => {
+  const column = (name) => bully.legend.filter((e) => e.column === name).map((e) => [e.icon, ...both(e.key)]);
+  assert.deepEqual(column('members'), [
+    ['leader', '協調者', 'Coordinator'],
+    ['candidate', '選舉中', 'Electing'],
+    ['countdown', '選舉倒數（沒有協調者時）', 'Countdown (no coordinator)'],
+    ['down', '停止', 'Down'],
+  ]);
+  const messages = column('messages');
+  assert.deepEqual(messages, [
+    ['ask', '選舉 Election', 'Election'],
+    ['yes', '回應 Answer', 'Answer'],
+    ['crown', '宣告 Coordinator', 'Coordinator'],
+    ['beat', '心跳 Heartbeat', 'Heartbeat'],
+  ]);
+  assert.equal(new Set(messages.map(([icon]) => icon)).size, MESSAGE_KINDS.length);
+});
+
+test('Bully names no term and offers no split vote; each view labels its own stop button', () => {
+  assert.deepEqual(both(bully.subtitleKey), ['Bully 選舉 · 每位成員就是一個節點', 'Bully election · each member is one node']);
+  assert.deepEqual(both(bully.memberTitleKey, { id: 2, term: 3 }), ['成員 2', 'Member 2']);
+  assert.equal(bully.scenarios.splitVote.offered, false);
+  assert.deepEqual(both(bully.stopLeaderKey), ['讓協調者下線', 'Stop coordinator']);
+  for (const view of [raft, neutral]) assert.deepEqual(both(view.stopLeaderKey), ['讓隊長下線', 'Stop leader']);
 });
