@@ -56,8 +56,8 @@ Findings from a prototype, for the implementation:
 
 1. In a five-member Bully quorum on `MockTimer`, after member 4 is stopped and
    member 3 leads, reviving 4 returns true, 4 becomes leader again and every other
-   member follows it. Reviving a stopped member that is not the highest live ID
-   leaves the leader in place.
+   member follows it. Reviving a stopped member whose ID is lower than
+   the leader's leaves that leader in place.
 2. `ReviveMember` returns false and changes nothing, with no event, when the
    protocol has `FreshRevive` false, the ID is unknown, the member is alive, no
    member is alive, `Start` has not run, or the quorum has ended or been stopped.

@@ -18,13 +18,14 @@ Scope:
 
 - `web/src/protocols`: each of `raft.ts` and `bully.ts` exports
   `FRESH_REVIVE`, true or false, and the view says whether a member can be revived
-  and which tip the legend shows. The neutral view offers no revive.
+  and which tip the legend shows. Bully's view writes the `revived` feed line. The
+  neutral view offers no revive.
 - `internal/core/event_contract_test.go`: `TestProtocolContractViews` also compares
   `FRESH_REVIVE` with `Protocol.FreshRevive`.
 - `web/src/main.ts`: the click, the pointer cursor and the hover.
 - `web/src/scene/mochi.ts`: the hover also shows on a stopped member that can be
   revived.
-- `web/src/ui/hud.ts` and both dictionaries: the tip and the feed line below.
+- `web/src/ui/hud.ts` and both dictionaries: the tip, and the texts below.
 - `readme.md` and `docs/architecture.md`: what a revive does, the control, the
   limitation for Raft and its reason, and the new command, route and event.
 
@@ -47,10 +48,10 @@ The tip of the other views stays as it is.
    own colour, and the label shows its role. No member is rebuilt.
 3. A stopped member shows the pointer cursor and the hover only when a click would
    revive it. That is never so under Raft, in the neutral view, or when no member
-   is alive.
+   is alive. As today, both are updated when the pointer moves.
 4. Dragging the view from a stopped member does not revive it.
-5. The feed shows the line above once per revive, in both languages, also after a
-   language switch.
+5. The feed shows the line above once per revive, in the language of the page at that
+   moment. Lines already written keep theirs, as today.
 6. The tip follows the view and the language, and is not cut off at 375 and 1280 px
    in either language.
 7. The contract test fails when `FRESH_REVIVE` differs from the Go value for either
@@ -59,7 +60,8 @@ The tip of the other views stays as it is.
    in both languages.
 9. Node tests cover the views' values, the feed line in both languages, and that a
    `status` with `alive` true after `stopped` makes the member live again in
-   `ClusterState`.
+   `ClusterState`. A test of `web-bully-view` that expects no line for `revived`
+   is updated.
 10. Every statement added to the two documents is checked against the merged code.
 11. The full check of `docs/night-runner.md` section 4.1 passes. Screenshots at 375
     and 1280 px in both languages, with a member stopped and after its return, go
