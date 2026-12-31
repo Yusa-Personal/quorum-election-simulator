@@ -505,8 +505,8 @@ motion. v0.5.0 adds the last two parts of the
 - **Automatic slow motion during the vote exchange**, so the short burst of
   vote requests and replies is easy to follow without slowing down the entire
   run.
-- **A "two candidates at once" scenario**, for Raft: a button that makes two members time
-  out simultaneously and race for votes in the same term.
+- **A "two candidates at once" scenario**, for Raft: a button that makes two
+  members time out simultaneously and race for votes in the same term.
 
 Current limitations:
 
