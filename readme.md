@@ -1,13 +1,13 @@
 # Quorum Election Simulator
 
-A Go simulator for exploring **Raft leader election and failover**. Start a
-simulated cluster, stop its leader, and watch the remaining members hold a new
-election in the terminal or in a 3D browser scene that you can pause and slow
-down.
+A Go simulator for exploring **leader election and failover** with two
+protocols: **Raft**, the default, and **Bully**. Start a simulated cluster, stop
+its leader, and watch the remaining members hold a new election in the terminal
+or in a 3D browser scene that you can pause and slow down.
 
 All members run as goroutines in a single process and communicate over
-in-memory channels. The election rules live in a pure domain package with no
-timers, goroutines, or I/O, so the protocol can be tested directly. The
+in-memory channels. The election rules of each protocol live in a pure domain
+package with no timers, goroutines, or I/O, so they can be tested directly. The
 simulator covers leader election and heartbeats; log replication and persistent
 storage are out of scope.
 
@@ -16,7 +16,8 @@ entirely in your browser with nothing to install.
 
 ![The visualizer after a re-election](docs/visualizer-preview.png)
 
-[Ways to run it](#ways-to-run-it) · [Watch an election](#watch-an-election) ·
+[Ways to run it](#ways-to-run-it) · [Choose a protocol](#choose-a-protocol) ·
+[Watch an election](#watch-an-election) ·
 [Try a failover in the terminal](#try-a-failover-in-the-terminal) ·
 [How it works](#how-it-works) · [Build from source](#build-from-source) ·
 [Tests and CI](#tests-and-ci) · [Status and limitations](#status-and-limitations) ·
@@ -71,15 +72,47 @@ The `version` command reports `0.5.0`. `serve` listens on
 <http://localhost:8080>. Omitting `--members` starts three members; `-m` is
 shorthand for `--members`.
 
+## Choose a protocol
+
+The accepted names are `raft`, the default, and `bully`, in lower case.
+[Election behavior](#election-behavior) describes Raft's rules and
+[Bully election](#bully-election) describes Bully's.
+
+| Mode | How to choose | An unknown name | To switch |
+| --- | --- | --- | --- |
+| `serve`, `play` | `--protocol bully` | Is an error that lists the valid names; nothing starts | Stop the command and run it again with the other name |
+| Live site | [`?protocol=bully`](https://quorum-kitties.pages.dev/?protocol=bully) | Runs Raft and writes one warning to the browser console | Change the parameter, which reloads the page |
+
+Restarting the cluster from the page or with the `restart` command keeps the
+protocol. The page that `serve` provides shows the protocol the server runs and
+ignores `?protocol=`.
+
+The live site is built from `main`. A release has Bully or `?protocol=` only if
+that release's tag contains it. v0.5.0 has `--protocol`, with `raft` as the only
+value, and does not have `?protocol=`.
+
 ## Watch an election
 
 The visualizer renders the cluster as a small magic academy hall where each
 member is a round cat standing around a rune circle. Candidates hop on a silver
 circle, the leader wears a crown and stands on a gold circle, and stopped
-members close their eyes and slump. Messages fly between members: letters are
-vote requests, hearts are granted votes, grey pebbles are refusals, and mint
-dots are heartbeats. While no leader is alive, a ring beneath each follower
-counts down its election timeout.
+members close their eyes and slump. While no leader is alive, a ring beneath
+each follower counts down its election timeout.
+
+Messages fly between members. With Raft, letters are vote requests, hearts are
+granted votes, grey pebbles are refusals, and mint dots are heartbeats.
+
+With Bully, the page differs in these ways:
+
+- **Messages:** letters are `Election`, hearts are `Answer`, small crowns are
+  `Coordinator`, and mint dots are `Heartbeat`.
+- **Names:** the leader is called the coordinator (`協調者`), a candidate is shown
+  as electing (`選舉中`), and the button that stops the leader reads
+  `讓協調者下線` (stop coordinator).
+- **Title card:** it shows the coordinator, the highest live ID, and the number
+  of running members. Bully has no terms and no majority, so neither appears,
+  and a member's label has no term.
+- **Split vote:** there is no such button, because Bully has no votes.
 
 The page is in Traditional Chinese and English, with a `中` / `EN` toggle in
 the panel. It first shows the language of a `?lang=` parameter, then the saved
@@ -90,13 +123,13 @@ otherwise. In-page controls, with their Traditional Chinese labels:
 | --- | --- |
 | Click a member | Stops that member. |
 | Drag | Rotates the view. |
-| `讓隊長下線` (stop the leader) | Stops the current leader. |
+| `讓隊長下線` (stop the leader) | Stops the current leader. With Bully it reads `讓協調者下線`. |
 | `3` / `5` / `7` | Starts a fresh cluster with that many members. |
 | `重新開局` (restart) | Starts a fresh cluster with the current member count. |
 | `慢動作` (slow motion) `1×` to `20×` | Slows all timers and messages by the selected factor; `1×` is real time. |
 | `暫停` / `繼續` (pause / resume) | Pauses or resumes the simulation, including messages in flight and countdown rings. |
 | `選舉時自動放慢` (slow down during elections) | On by default. Multiplies the slow-motion factor by 3 for 600 ms of simulated time after each election starts. |
-| `兩位同時參選` (split vote) | Makes two members time out together and stand in the same term. It is disabled while no two members can be paired. |
+| `兩位同時參選` (split vote) | Raft only. Makes two members time out together and stand in the same term. It is disabled while no two members can be paired. |
 | `圖例` (legend) | Explains the member states and message shapes. |
 
 `serve` accepts these flags:
@@ -106,13 +139,11 @@ otherwise. In-page controls, with their Traditional Chinese labels:
 | `--addr` | `:8080` | Address to listen on |
 | `--slowmo` | `3` | Initial slow-motion factor, clamped to 1–20; `1` is real time |
 | `--members`, `-m` | `3` | Initial member count (1–9) |
+| `--protocol` | `raft` | [Protocol to run](#choose-a-protocol): `raft` or `bully` |
 
-The live site accepts the same settings via URL query parameters, such as
-`?members=7&slowmo=10`. Without them, it starts five members at `3×`.
-
-`serve` also accepts `--protocol`, the consensus protocol to run. `raft` is the
-default and the only accepted value; any other is an error that lists the valid
-names. The live site has no parameter for it.
+The live site accepts the last three settings as URL query parameters, such as
+`?members=7&slowmo=10&protocol=bully`. Without them, it starts five members at
+`3×` with Raft.
 
 The visualizer adds a simulated one-way message delay of 180–260 ms (in
 simulated time), so messages arrive when the receiving member processes them.
@@ -120,7 +151,7 @@ simulated time), so messages arrive when the receiving member processes them.
 
 ## Try a failover in the terminal
 
-With five members running in `play`:
+With five members running Raft in `play`:
 
 1. Wait for a log entry such as `Member 2: Won election for term 1 with 3 votes`.
    The leader ID and term vary between runs.
@@ -138,14 +169,18 @@ Enter these commands **inside the running simulation**, not in your shell:
 | `restart` | Stops the current cluster and starts a fresh one with the same member count. |
 | `exit` | Stops the cluster and exits the CLI. |
 
-If too few members remain to form a majority, elections fail repeatedly until
-the surviving members halt. Once all members have stopped, the CLI
-automatically starts a fresh cluster. Losing a quorum does not exit the
+With Raft, if too few members remain to form a majority, elections fail
+repeatedly until the surviving members halt. Once all members have stopped, the
+CLI automatically starts a fresh cluster. Losing a quorum does not exit the
 application.
 
+With `play --members 5 --protocol bully`, the log entry to wait for is
+`Member 4: Became coordinator`. After `kill 4`, member 3 takes over. Bully needs
+no majority, so a single remaining member still becomes coordinator, and a fresh
+cluster starts only after you stop every member.
+
 `play` runs in real time; pause and slow motion are available only in the
-visualizer. `play` also accepts `--protocol`, with the same default (`raft`) and
-accepted value as `serve`.
+visualizer.
 
 ## How it works
 
@@ -167,9 +202,9 @@ flowchart TB
         WASM["cmd/wasm<br/>WebAssembly in the browser tab"]
         SIM["internal/sim: Session<br/>sim.Clock · pause · 1–20× · message latency"]
         CORE["internal/core: runtime<br/>Quorum · Member × N · timers · transport · Observer"]
-        REG["internal/protocol/registry<br/>selectable protocols by name: raft"]
+        REG["internal/protocol/registry<br/>selectable protocols by name: raft, bully"]
         RAFT["internal/core/raft: domain<br/>Raft election state and rules, no I/O"]
-        BULLY["internal/core/bully: domain<br/>Bully election, not in the registry"]
+        BULLY["internal/core/bully: domain<br/>Bully election state and rules, no I/O"]
         PROTO["internal/protocol: contract<br/>Node · Output · TimerSpec · Message"]
     end
     VIEW --> SRC
@@ -182,6 +217,7 @@ flowchart TB
     SIM --> CORE
     SIM --> REG
     REG --> RAFT
+    REG --> BULLY
     CORE -->|"default protocol"| RAFT
     CORE --> PROTO
     RAFT --> PROTO
@@ -196,15 +232,15 @@ forwards these events to `internal/web` or `cmd/wasm`, which deliver them to
 | Component | Responsibility |
 | --- | --- |
 | `protocol.Node` | The interface between a protocol and the runtime: takes the start, messages, and named timers, and returns ordered outputs. |
-| `protocol.Protocol` | Describes one protocol to the runtime: its name, timers, node constructor, message descriptions, and scenarios. |
-| `internal/protocol/registry` | Finds a protocol by name. Raft is the only entry and the default. |
+| `protocol.Protocol` | Describes one protocol to the runtime: its name, timers, node constructor, message descriptions, and scenarios, the roles, message kinds, and events it can produce, and whether a stopped member may start again. |
+| `internal/protocol/registry` | Finds a protocol by name. It holds Raft, the default, and Bully. |
 | `raft.Node` | Owns Raft's role, term, votes, and election rules; returns ordered outputs without performing I/O. An adapter in the same package makes it a `protocol.Node`. |
 | `raft.Cluster` | Computes the majority from the fixed membership size. |
-| `bully.Node` | Implements the Bully election as a `protocol.Node`. It is not in the registry, so it cannot be selected. |
+| `bully.Node` | Owns Bully's role, known coordinator, and election rules. It is a `protocol.Node` itself, so it needs no adapter. |
 | `Quorum` | Creates, starts, and stops members, runs a protocol's scenarios, and signals when all members have stopped. |
 | `Member` | Runs one event-loop goroutine, synchronizes access to its `protocol.Node`, and executes the node's outputs: sends messages, sets and cancels timers, reports events, and halts. |
 | `Timer`, `Networker`, `Observer` | Boundaries for timing, message delivery, and the event stream. |
-| `sim.Session` | Manages a running cluster for the visualizer: handles kill, restart, pause, slow motion, and message delay, and starts a fresh cluster after all members halt. |
+| `sim.Session` | Manages a running cluster for the visualizer: handles kill, revive, restart, pause, slow motion, and message delay, and starts a fresh cluster after all members halt. |
 | `sim.Clock` | Single simulation clock shared by every timer and message delay in a session, so pausing or changing the slow-motion factor applies to all of them at once. |
 | `internal/web`, `cmd/wasm` | Expose a `Session` to the browser over HTTP and Server-Sent Events from `serve`, or as WebAssembly on a static site. |
 | `SimSource` | The front end's unified interface to both visualizer modes; the scene and HUD do not know which mode is running. |
@@ -260,6 +296,9 @@ change speed with the simulation instead of jumping.
 
 ### Election behavior
 
+This section describes Raft. [Bully election](#bully-election) describes the
+other protocol.
+
 - **Election:** When its election timer expires, a follower becomes a
   candidate, increments its term, votes for itself, and requests votes from
   peers. A majority is `floor(N / 2) + 1`.
@@ -282,6 +321,38 @@ change speed with the simulation instead of jumping.
 | Election timeout | Randomized from 1,500 ms up to, but excluding, 3,000 ms |
 | Leader heartbeat | 500 ms |
 | Leader quorum check | 2,000 ms |
+
+### Bully election
+
+The live member with the highest ID becomes the leader, which Bully calls the
+coordinator. There are no terms, votes, or majority. The rules are in
+[`internal/core/bully/bully.go`](internal/core/bully/bully.go).
+
+- **Who starts an election:** A follower whose leader timeout expires starts one.
+  So does a follower that receives `Election` from a lower ID, and a candidate
+  whose coordinator wait expires. The member becomes a candidate and sends
+  `Election` to every higher ID.
+- **Who answers:** Every live member that receives `Election` from a lower ID
+  replies `Answer`. A follower then starts its own election, a candidate goes on
+  with the one it has, and the coordinator also replies `Coordinator` and keeps
+  its role.
+- **Who becomes coordinator:** A candidate that gets no `Answer` within the
+  answer wait, or at once a member that has no higher ID to ask. It sends
+  `Coordinator` to all other members and then a regular `Heartbeat`. A candidate
+  that got an `Answer` waits for `Coordinator` and starts over if none comes.
+- **Following:** `Coordinator` or `Heartbeat` from a higher ID makes any member
+  follow the sender and restarts its leader timeout.
+- **A lower member's claim:** `Coordinator` or `Heartbeat` from a lower ID makes a
+  follower or a coordinator start an election, so that a higher member takes the
+  role. A candidate ignores the claim, since it is already electing.
+- **No failure limit:** A Bully member never halts by itself.
+
+| Runtime timer | Interval (at `1×`) |
+| --- | --- |
+| Leader timeout | Randomized from 1,500 ms up to, but excluding, 3,000 ms |
+| Answer wait | 800 ms |
+| Coordinator wait | 1,500 ms |
+| Coordinator heartbeat | 500 ms |
 
 See [the architecture guide](docs/architecture.md) for the layers, the seams
 between them, and the checks that enforce each rule.
@@ -391,12 +462,16 @@ node --test scripts/*.test.mjs
 cd web && npm run typecheck
 ```
 
-- [Domain tests](internal/core/raft/node_test.go) cover majority voting,
+- [Raft domain tests](internal/core/raft/node_test.go) cover majority voting,
   duplicate and stale replies, one vote per term, heartbeats, quorum loss, and
   the election failure limit without goroutines or sleeps.
-- [Runtime tests](internal/core/core_test.go) cover initialization, leader
-  election, failover, and termination after quorum loss using a mock timer.
-  They still use short sleeps to let goroutines run.
+- [Bully domain tests](internal/core/bully/bully_test.go) cover its election
+  rules in the same way, and [seeded runs](internal/engine/bully_test.go) in
+  virtual time check that the highest live member leads after random crashes.
+- Runtime tests for [Raft](internal/core/core_test.go) cover initialization,
+  leader election, failover, and termination after quorum loss using a mock
+  timer; those for [Bully](internal/core/bully_runtime_test.go) cover failover
+  down to the last member. They still use short sleeps to let goroutines run.
 - [Clock](internal/sim/clock_test.go), [session](internal/sim/session_test.go),
   [observer](internal/core/observer_test.go), and
   [server](internal/web/server_test.go) tests cover pause and resume,
@@ -404,10 +479,13 @@ cd web && npm run typecheck
   the HTTP and event stream API.
 - The [event contract test](internal/core/event_contract_test.go) verifies that
   the Go event format and its TypeScript mirror in `web/src/sim/events.ts` stay
-  in sync, and [`web-import-direction.test.mjs`](scripts/web-import-direction.test.mjs)
+  in sync. For each protocol, it also checks that the declared message kinds and
+  events are the ones it produces, and that its view in `web/src/protocols/`
+  lists the declared roles and message kinds.
+  [`web-import-direction.test.mjs`](scripts/web-import-direction.test.mjs)
   enforces one-way imports across the front-end directories.
 
-To run the failover test on its own:
+To run the Raft failover test on its own:
 
 ```sh
 go test ./internal/core -run '^TestFailoverReElection$' -count=1
@@ -427,26 +505,36 @@ motion. v0.5.0 adds the last two parts of the
 - **Automatic slow motion during the vote exchange**, so the short burst of
   vote requests and replies is easy to follow without slowing down the entire
   run.
-- **A "two candidates at once" scenario**: a button that makes two members time
-  out simultaneously and race for votes in the same term.
+- **A "two candidates at once" scenario**, for Raft: a button that makes two
+  members time out simultaneously and race for votes in the same term.
 
 Current limitations:
 
-- **Election simulator:** No log replication, snapshots, or persistence of
-  terms and votes. It is not a production Raft implementation.
+- **Election simulator:** No log replication or snapshots, and Raft's terms and
+  votes are not persisted. It is not a production implementation of either
+  protocol.
 - **Single-process transport:** Messages travel over buffered channels rather
   than a real network, and a full inbox drops messages. Only the visualizer
   adds a message delay; network partitions are not simulated.
-- **Static membership:** Stopped members still count toward the original
-  majority. `restart` creates a fresh cluster rather than recovering a stopped
-  member's state.
+- **No quorum in Bully:** Any group of members that can reach each other elects a
+  coordinator, however small it is. With a network partition, Bully could
+  therefore have two coordinators at once. The simulator cannot show this,
+  because it does not simulate partitions.
+- **Static membership:** The member count is fixed when a cluster starts. With
+  Raft, stopped members still count toward the original majority. `restart`
+  creates a fresh cluster rather than recovering a stopped member's state.
+- **Stopped members:** With Raft, a stopped member cannot come back, because it
+  would have forgotten its term and vote. With Bully, it can start again with
+  fresh state while another member is alive, but only through
+  `POST /api/revive` of `serve` or `quorumSim.revive` of the WebAssembly build.
+  The page has no control for it and `play` has no command.
 - **Working-directory requirement:** Console output always works. The log file
   `log/log_output.txt` is written only when a writable `log/` directory exists
   in the working directory; otherwise the application prints one warning and
   logs to the console only.
 
 Potential extensions include simulated network faults, persistent term and vote
-storage, log replication, and dynamic membership.
+storage for Raft, log replication, and dynamic membership.
 
 ## Further reading
 
