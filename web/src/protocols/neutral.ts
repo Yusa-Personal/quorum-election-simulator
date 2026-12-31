@@ -11,6 +11,7 @@ export function neutralView(id: string): ProtocolView {
     name: id,
     subtitleKey: "neutral.subtitle",
     memberTitleKey: "member.name",
+    stopLeaderKey: "hud.killLeader",
 
     stats: (state) => [
       leaderStat(state),
