@@ -84,6 +84,7 @@ func NewServer(session *sim.Session, hub *Hub) *Server {
 	s.mux.HandleFunc("GET /api/events", s.handleEvents)
 	s.mux.HandleFunc("GET /api/config", s.handleConfig)
 	s.mux.HandleFunc("POST /api/kill", s.handleKill)
+	s.mux.HandleFunc("POST /api/revive", s.handleRevive)
 	s.mux.HandleFunc("POST /api/restart", s.handleRestart)
 	s.mux.HandleFunc("POST /api/pause", s.handlePause)
 	s.mux.HandleFunc("POST /api/resume", s.handleResume)
@@ -166,6 +167,20 @@ func (s *Server) handleKill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.session.Kill(*req.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleRevive starts a stopped member again. Like handleKill, it answers 204 also when
+// nothing changes, as under a protocol that does not allow it.
+func (s *Server) handleRevive(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID *int `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == nil {
+		http.Error(w, `body must be {"id": <member id>}`, http.StatusBadRequest)
+		return
+	}
+	s.session.Revive(*req.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 

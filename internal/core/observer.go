@@ -19,7 +19,8 @@ const (
 	EventLostQuorum           EventType = "lost_quorum"
 	EventHalted               EventType = "halted"
 	EventStopped              EventType = "stopped"
-	EventClock                EventType = "clock" // Emitted by the session, never by core
+	EventRevived              EventType = "revived" // A stopped member runs again with fresh state
+	EventClock                EventType = "clock"   // Emitted by the session, never by core
 )
 
 // Event is a flat, JSON-friendly record of one observable change. Fields that do not

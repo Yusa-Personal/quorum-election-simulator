@@ -106,12 +106,15 @@ func (n *observedNetworker) SendTo(msg protocol.Message, toMemberID int) {
 		return
 	}
 	// A message still in flight when its receiver stops lands in an inbox nobody reads, as
-	// on a real network. Sends never block, so this is safe after the quorum stops.
+	// on a real network; ReviveMember discards what gathered there. Sends never block, so
+	// this is safe after the quorum stops.
 	n.timer.AfterFunc(delay, func() { n.inner.SendTo(msg, toMemberID) })
 }
 
 type Quorum struct {
-	members map[int]*Member
+	members map[int]*Member // Guarded by mu: ReviveMember replaces entries
+	size    int             // Number of members; never changes
+	started bool            // Whether Start has run; guarded by mu
 	mu      sync.Mutex
 
 	ctx    context.Context
@@ -122,6 +125,9 @@ type Quorum struct {
 	protocol   string                       // Name of Options.Protocol; empty when it was nil
 	scenarios  map[string]protocol.Scenario // The protocol's scenarios; never written
 	internalWg sync.WaitGroup
+	// newMember creates a member with a fresh node on the inbox of member id.
+	newMember   func(id int) *Member
+	freshRevive bool // The protocol's FreshRevive
 
 	quorumEndedOnce sync.Once
 }
@@ -163,6 +169,7 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 
 	q := &Quorum{
 		members:         make(map[int]*Member),
+		size:            n,
 		ctx:             childCtx,
 		cancel:          cancel,
 		notifier:        notifier,
@@ -170,6 +177,7 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 		protocol:        chosen,
 		scenarios:       proto.Scenarios,
 		internalWg:      sync.WaitGroup{},
+		freshRevive:     proto.FreshRevive,
 		quorumEndedOnce: sync.Once{},
 	}
 
@@ -188,9 +196,12 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 		allMemberIDs = append(allMemberIDs, i)
 	}
 
-	for i := 0; i < n; i++ {
+	q.newMember = func(id int) *Member {
 		// Pass the pre-allocated inbox to the member
-		q.members[i] = newProtocolMember(childCtx, proto, i, timer, networker, notifier, observer, allMemberIDs, inboxes[i], &q.internalWg)
+		return newProtocolMember(childCtx, proto, id, timer, networker, notifier, observer, allMemberIDs, inboxes[id], &q.internalWg)
+	}
+	for i := 0; i < n; i++ {
+		q.members[i] = q.newMember(i)
 	}
 	return q
 }
@@ -198,8 +209,9 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 func (q *Quorum) Start() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	logrus.Infof("Starting quorum with %d members", len(q.members))
-	q.observer.OnEvent(Event{Type: EventQuorumStarted, Members: len(q.members), Protocol: q.protocol})
+	q.started = true
+	logrus.Infof("Starting quorum with %d members", q.size)
+	q.observer.OnEvent(Event{Type: EventQuorumStarted, Members: q.size, Protocol: q.protocol})
 
 	// Start all members
 	for _, m := range q.members {
@@ -213,7 +225,7 @@ func (q *Quorum) Start() {
 		q.quorumEndedOnce.Do(func() {
 			logrus.Info("All members stopped. Auto-terminating Quorum.")
 			q.notifier.NotifyQuorumEnded()
-			q.observer.OnEvent(Event{Type: EventQuorumEnded, Members: len(q.members)})
+			q.observer.OnEvent(Event{Type: EventQuorumEnded, Members: q.size})
 			q.cancel()
 		})
 	}()
@@ -230,6 +242,61 @@ func (q *Quorum) KillMember(id int) {
 	} else {
 		logrus.Warnf("CLI Command: Member %d not found or already dead.", id)
 	}
+}
+
+// ReviveMember starts the stopped member id again with a fresh node, which receives none
+// of the messages that reached its inbox while it was stopped. It returns false, having
+// changed nothing, when the protocol does not allow it (FreshRevive), id is unknown, the
+// member is alive, Start has not run, or no member is alive, so also once the quorum has
+// ended or been stopped.
+func (q *Quorum) ReviveMember(id int) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	old, ok := q.members[id]
+	if !q.freshRevive || !q.started || !ok || old.IsAlive() {
+		return false
+	}
+	// The old goroutine may still be handling an event and reading the inbox. Once it has
+	// returned, only the revived member reads the inbox, and no event of the old one can
+	// follow. It never takes q.mu, so this wait ends.
+	<-old.done
+	if !q.addRunning() {
+		return false
+	}
+
+	for drained := false; !drained; {
+		select {
+		case <-old.Inbox:
+		default:
+			drained = true
+		}
+	}
+	m := q.newMember(id)
+	q.members[id] = m
+	logrus.Infof("Member %d: Revived.", id)
+	q.observer.OnEvent(Event{Type: EventRevived, Member: id})
+	go m.Run()
+	return true
+}
+
+// addRunning counts one more running member in internalWg and returns true, or returns
+// false when no member is alive. Start's monitor ends the quorum as soon as the count is
+// zero, so the Add has to come before that. A member can halt by itself, but only under its
+// own mu; while that is held and the member is alive, its Run has not returned, and the
+// count includes it. The caller holds q.mu and has checked started.
+func (q *Quorum) addRunning() bool {
+	for _, m := range q.members {
+		m.mu.Lock()
+		alive := m.IsAlive()
+		if alive {
+			q.internalWg.Add(1)
+		}
+		m.mu.Unlock()
+		if alive {
+			return true
+		}
+	}
+	return false
 }
 
 func (q *Quorum) Stop() {
@@ -253,7 +320,7 @@ func (q *Quorum) Done() <-chan struct{} {
 
 // Size returns the configured number of members.
 func (q *Quorum) Size() int {
-	return len(q.members)
+	return q.size
 }
 
 // Snapshot returns one EventStatus per member, ordered by ID, so a viewer that joins

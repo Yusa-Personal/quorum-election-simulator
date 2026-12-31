@@ -13,6 +13,7 @@ export type EventType =
   | "lost_quorum"
   | "halted"
   | "stopped"
+  | "revived"
   | "clock";
 
 /** One of the MESSAGE_KINDS of the protocol's view in protocols/. */

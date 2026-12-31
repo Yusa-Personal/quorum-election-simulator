@@ -71,6 +71,7 @@ func Protocol() *protocol.Protocol {
 			return NewNode(id, members)
 		},
 		DescribeMessage: describeMessage,
+		FreshRevive:     true, // A node has nothing to remember: it learns the coordinator again
 	}
 }
 
