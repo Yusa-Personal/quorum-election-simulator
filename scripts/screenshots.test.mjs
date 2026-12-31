@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { fetchCommit, readBlob } from './git-fetch.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
@@ -142,13 +143,13 @@ test('this pull request shows the page it changes', { timeout: 60_000 }, () => {
   // HEAD is GitHub's merge commit; its first parent is the base.
   const parent = /^parent (\w+)$/m.exec(git('cat-file', '-p', 'HEAD'))?.[1];
   if (parent === undefined) throw new Error('HEAD has no parent, so the base of this pull request is unknown');
-  git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', parent);
+  fetchCommit(parent);
   assert.deepEqual(missing(git('diff', '--name-status', '--no-renames', parent, 'HEAD'), pull.body), []);
   // Each linked image is a PNG file of that commit, as wide as its alt text says.
   for (const shot of screenshots(pull.body)) {
-    git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', shot.sha);
+    fetchCommit(shot.sha);
     const type = git('cat-file', '-t', `${shot.sha}:${shot.path}`);
-    const bytes = type === 'blob' ? execFileSync('git', ['cat-file', 'blob', `${shot.sha}:${shot.path}`]) : Buffer.alloc(0);
+    const bytes = type === 'blob' ? readBlob(shot.sha, shot.path) : Buffer.alloc(0);
     assert.equal(imageProblem(shot, bytes, type), null);
   }
 });

@@ -227,7 +227,8 @@ one, the outcome is `failed`:
 - `scripts/codex-review-gate.mjs`, `scripts/codex-review-gate.test.mjs`,
   `docs/codex-review-gate.md`, `scripts/refusal-hook.test.mjs`,
   `scripts/no-local-paths.test.mjs`, `scripts/existing-tests.test.mjs`,
-  `scripts/screenshots.test.mjs`
+  `scripts/screenshots.test.mjs`, `scripts/git-fetch.mjs`,
+  `scripts/git-fetch.test.mjs`
 - any symbolic link or submodule
 
 **Existing tests.** An existing test file that the item does not name stays

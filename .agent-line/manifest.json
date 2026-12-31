@@ -16,6 +16,8 @@
     "scripts/no-local-paths.test.mjs",
     "scripts/existing-tests.test.mjs",
     "scripts/screenshots.test.mjs",
+    "scripts/git-fetch.mjs",
+    "scripts/git-fetch.test.mjs",
     "docs/codex-review-gate.md",
     "docs/night-runner.md",
     "docs/decisions.md",

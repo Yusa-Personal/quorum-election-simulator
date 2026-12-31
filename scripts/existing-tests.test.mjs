@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { fetchCommit } from './git-fetch.mjs';
 import { execFileSync } from 'node:child_process';
 
 // docs/night-runner.md section 4.2: on a night run's branch, an existing test
@@ -37,7 +38,7 @@ function baseOf(pullRequestJob) {
   if (!pullRequestJob) return git('merge-base', LANE_BASE, 'HEAD');
   const parent = /^parent (\w+)$/m.exec(git('cat-file', '-p', 'HEAD'))?.[1];
   if (parent === undefined) throw new Error('HEAD has no parent, so the base of this pull request is unknown');
-  git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', parent);
+  fetchCommit(parent);
   return parent;
 }
 
