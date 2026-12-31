@@ -63,7 +63,9 @@ export function pngWidth(bytes) {
 
 // What is wrong with one linked image: it must be a PNG whose width is the
 // width its alt text names, times a device pixel ratio of 1, 2 or 3.
-export function imageProblem({ alt, path }, bytes) {
+// `type` is what `git cat-file -t` says the linked path is in its commit.
+export function imageProblem({ alt, path }, bytes, type = 'blob') {
+  if (type !== 'blob') return `${path}: a ${type}, not a file (${RULE})`;
   const named = WIDTHS.find((width) => alt.split(/[^A-Za-z0-9-]+/).includes(width));
   const width = pngWidth(bytes);
   if (width === null) return `${path}: not a PNG image (${RULE})`;
@@ -113,6 +115,23 @@ test('imageProblem accepts a PNG at the named width and rejects anything else', 
   assert.match(imageProblem(shot, Buffer.from('# Quorum election simulator\n')), /not a PNG image/);
   assert.match(imageProblem(shot, png(1280)), /1280 px wide, not 375 px/);
   assert.match(imageProblem({ ...shot, alt: '1280 en' }, png(375)), /375 px wide, not 1280 px/);
+  // A directory linked as a screenshot.
+  assert.match(imageProblem({ ...shot, path: 'docs' }, Buffer.alloc(0), 'tree'), /a tree, not a file/);
+});
+
+test('four PNG screenshots at the named widths pass, and four links to readme.md do not', () => {
+  const sha = 'b'.repeat(40);
+  const shots = ['375 zh-Hant', '375 en', '1280 zh-Hant', '1280 en'];
+  const url = (path) => `https://raw.githubusercontent.com/${REPO}/${sha}/${path}`;
+  const body = (path) => ['## Screenshots', ...shots.map((alt, i) => `![${alt}](${url(path(alt, i))})`), ''].join('\n');
+  const good = body((alt, i) => `docs/screenshots/x/${i}.png`);
+  assert.deepEqual(missing('M\tweb/src/ui/hud.ts', good), []);
+  const read = (alt) => png(Number(alt.split(' ')[0]));
+  assert.deepEqual(screenshots(good).map((shot) => imageProblem(shot, read(shot.alt))), [null, null, null, null]);
+  const readme = body(() => 'readme.md');
+  assert.deepEqual(missing('M\tweb/src/ui/hud.ts', readme), []);
+  const text = Buffer.from('# Quorum\n');
+  assert.ok(screenshots(readme).every((shot) => /not a PNG image/.test(imageProblem(shot, text))));
 });
 
 test('this pull request shows the page it changes', { timeout: 60_000 }, () => {
@@ -128,8 +147,8 @@ test('this pull request shows the page it changes', { timeout: 60_000 }, () => {
   // Each linked image is a PNG file of that commit, as wide as its alt text says.
   for (const shot of screenshots(pull.body)) {
     git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', shot.sha);
-    assert.equal(git('cat-file', '-t', `${shot.sha}:${shot.path}`), 'blob', `${shot.path} is not a file of ${shot.sha} (${RULE})`);
-    const bytes = execFileSync('git', ['cat-file', 'blob', `${shot.sha}:${shot.path}`]);
-    assert.equal(imageProblem(shot, bytes), null);
+    const type = git('cat-file', '-t', `${shot.sha}:${shot.path}`);
+    const bytes = type === 'blob' ? execFileSync('git', ['cat-file', 'blob', `${shot.sha}:${shot.path}`]) : Buffer.alloc(0);
+    assert.equal(imageProblem(shot, bytes, type), null);
   }
 });
