@@ -301,7 +301,9 @@ on `main`. The pull request body lists them under `## Screenshots` (section
 7), each as `![<width> <language> <state>](https://raw.githubusercontent.com/Yusa-Personal/quorum-election-simulator/<commit>/docs/screenshots/<id>/<file>.png)`,
 where `<commit>` is the first of the two commits. In the pull request's CI,
 `scripts/screenshots.test.mjs` fails when an image for a width and language is
-missing from that section or is not a file of that commit. When the run cannot
+missing from that section, is not a PNG file of that commit, or is not as wide
+as its alt text says (that width, or two or three times it on a high-density
+screen). When the run cannot
 take them, it opens the pull request without them and the outcome is
 `needs-decision`. A Fix (section 6) that changes the page takes them again in
 the same way and replaces the links.

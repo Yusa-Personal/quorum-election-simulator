@@ -51,6 +51,28 @@ export function missing(changes, body) {
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+// The width in pixels of a PNG image, from its IHDR chunk, or null when the
+// bytes are not a PNG image.
+export function pngWidth(bytes) {
+  if (bytes.length < 24 || !bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return null;
+  if (bytes.subarray(12, 16).toString('latin1') !== 'IHDR') return null;
+  return bytes.readUInt32BE(16);
+}
+
+// What is wrong with one linked image: it must be a PNG whose width is the
+// width its alt text names, times a device pixel ratio of 1, 2 or 3.
+export function imageProblem({ alt, path }, bytes) {
+  const named = WIDTHS.find((width) => alt.split(/[^A-Za-z0-9-]+/).includes(width));
+  const width = pngWidth(bytes);
+  if (width === null) return `${path}: not a PNG image (${RULE})`;
+  if (named !== undefined && ![1, 2, 3].some((ratio) => width === Number(named) * ratio)) {
+    return `${path}: ${width} px wide, not ${named} px at a device pixel ratio of 1, 2 or 3 (${RULE})`;
+  }
+  return null;
+}
+
 test('missing asks for each width and language when the page changes', () => {
   const sha = 'a'.repeat(40);
   const url = (name) => `https://raw.githubusercontent.com/${REPO}/${sha}/docs/screenshots/x/${name}.png`;
@@ -70,6 +92,29 @@ test('missing asks for each width and language when the page changes', () => {
   assert.deepEqual(screenshots(full)[0], { alt: '375 zh-Hant', sha, path: 'docs/screenshots/x/375-zh.png' });
 });
 
+// A PNG header with the given width: signature, then the IHDR chunk's length,
+// type, width and height. pngWidth reads no further.
+function png(width) {
+  const header = Buffer.alloc(24);
+  PNG_SIGNATURE.copy(header, 0);
+  header.writeUInt32BE(13, 8);
+  header.write('IHDR', 12, 'latin1');
+  header.writeUInt32BE(width, 16);
+  header.writeUInt32BE(800, 20);
+  return header;
+}
+
+test('imageProblem accepts a PNG at the named width and rejects anything else', () => {
+  const shot = { alt: '375 zh-Hant', path: 'docs/screenshots/x/375-zh.png' };
+  assert.equal(imageProblem(shot, png(375)), null);
+  assert.equal(imageProblem(shot, png(750)), null);
+  assert.equal(imageProblem({ ...shot, alt: '1280 en' }, png(1280)), null);
+  // A text file, such as README.md, linked as a screenshot.
+  assert.match(imageProblem(shot, Buffer.from('# Quorum election simulator\n')), /not a PNG image/);
+  assert.match(imageProblem(shot, png(1280)), /1280 px wide, not 375 px/);
+  assert.match(imageProblem({ ...shot, alt: '1280 en' }, png(375)), /375 px wide, not 1280 px/);
+});
+
 test('this pull request shows the page it changes', { timeout: 60_000 }, () => {
   const eventPath = process.env.GITHUB_EVENT_PATH;
   if (!eventPath) return;
@@ -80,9 +125,11 @@ test('this pull request shows the page it changes', { timeout: 60_000 }, () => {
   if (parent === undefined) throw new Error('HEAD has no parent, so the base of this pull request is unknown');
   git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', parent);
   assert.deepEqual(missing(git('diff', '--name-status', '--no-renames', parent, 'HEAD'), pull.body), []);
-  // Each linked image is a file of that commit in this repository.
-  for (const { sha, path } of screenshots(pull.body)) {
-    git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', sha);
-    assert.doesNotThrow(() => git('cat-file', '-e', `${sha}:${path}`), `${path} is not in ${sha} (${RULE})`);
+  // Each linked image is a PNG file of that commit, as wide as its alt text says.
+  for (const shot of screenshots(pull.body)) {
+    git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', shot.sha);
+    assert.equal(git('cat-file', '-t', `${shot.sha}:${shot.path}`), 'blob', `${shot.path} is not a file of ${shot.sha} (${RULE})`);
+    const bytes = execFileSync('git', ['cat-file', 'blob', `${shot.sha}:${shot.path}`]);
+    assert.equal(imageProblem(shot, bytes), null);
   }
 });
