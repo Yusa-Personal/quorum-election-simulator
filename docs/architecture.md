@@ -109,7 +109,8 @@ flowchart TB
   `onLangChange` and `detectLang`. It imports no other folder.
 - `protocols/` holds what the page shows of each protocol, as a `ProtocolView`
   (`types.ts`): the subtitle, stats, legend, feed lines, the packet style of a
-  message kind, the pose and label of a role, and the split-vote button. A view
+  message kind, the pose and label of a role, the split-vote button, whether a
+  stopped member can be brought back, and the legend's tip. A view
   holds dictionary keys, never resolved text. `raft.ts` and `bully.ts` are the
   views; `protocolView` in `index.ts` finds one by the protocol's id, returns
   Raft's when there is no id, and builds the neutral view of `neutral.ts` for an
@@ -225,19 +226,23 @@ build mode.
 
 - **Go server.** `serve` runs `web.Run` (`internal/web/serve.go`). The browser
   reads `GET /api/events` as Server-Sent Events, starting with a snapshot of
-  the running cluster, and sends `POST /api/kill`, `/api/restart`, `/api/pause`,
-  `/api/resume`, `/api/timescale`, `/api/autoslow` and `/api/split-vote`.
+  the running cluster, and sends `POST /api/kill`, `/api/revive`,
+  `/api/restart`, `/api/pause`, `/api/resume`, `/api/timescale`,
+  `/api/autoslow` and `/api/split-vote`.
   `ServerSource` is the client. `--protocol` chooses the protocol when the
   server starts.
 - **WebAssembly.** The static site on Cloudflare Pages loads `quorum.wasm`,
   built from `cmd/wasm`, and the simulation runs in the tab. `WasmSource`
-  calls `quorumSim.start`, `kill`, `restart`, `pause`, `resume`,
+  calls `quorumSim.start`, `kill`, `revive`, `restart`, `pause`, `resume`,
   `setTimeScale`, `setAutoSlow` and `splitVote` and receives each event as a
   JSON string. `?protocol=` chooses the protocol when the page loads.
 
-Both sources also have `revive` (`POST /api/revive`, `quorumSim.revive`), which
-starts a stopped member again if the protocol sets `FreshRevive`: Bully does,
-Raft does not. No control on the page calls it.
+`revive` starts a stopped member again with a fresh node, if the protocol sets
+`FreshRevive` and another member is alive. `core` then emits `revived`, followed
+by the member's `status` with `alive` true, and the page wakes the member. Bully
+sets `FreshRevive`. Raft does not, because a member that forgot its term and vote
+could vote twice in one term. On the page, a click on a stopped member sends
+`revive` where the view's `canRevive` allows it.
 
 The `play` command uses neither: it logs to the terminal and emits no events. It
 takes `--protocol` too.
@@ -318,7 +323,7 @@ coordinator send `Heartbeat` and changes no state. Bully never halts.
 | Each registry name equals its protocol's `Name`. | `internal/protocol/registry/registry_test.go` |
 | No Go package imports a package above it in the diagram. | Review only |
 | `core.Event` JSON fields (and `omitempty` versus optional) and `EventType` values match `web/src/sim/events.ts`. | `internal/core/event_contract_test.go` |
-| For each protocol in the registry, `Roles` and `MessageKinds` equal the lists `ROLES` and `MESSAGE_KINDS` of `web/src/protocols/<name>.ts`. | `internal/core/event_contract_test.go` |
+| For each protocol in the registry, `Roles`, `MessageKinds` and `FreshRevive` equal `ROLES`, `MESSAGE_KINDS` and `FRESH_REVIVE` of `web/src/protocols/<name>.ts`. | `internal/core/event_contract_test.go` |
 | For each protocol in the registry, `MessageKinds` equals the kinds that `DescribeMessage` gives the test's sample messages, `Events` equals the events its nodes report in the test's sample run, and each of those is an `EventType`. | `internal/core/event_contract_test.go` |
 | Raft's `Roles` equals the values of `raft.Role`. No test compares Bully's `Roles` with what its nodes report. | `internal/core/event_contract_test.go` |
 | `web/src` folders import only in the directions of the front-end diagram; so `protocols/` imports only `sim/` and `i18n/`, and only the entry files import it. | `scripts/web-import-direction.test.mjs` |
@@ -366,7 +371,9 @@ CI (`.github/workflows/ci.yml`) runs both tests: `go test -race ./...` and
      checks each protocol in the registry by itself. It needs:
      - in the view's file, `export const ROLES = [...];` and
        `export const MESSAGE_KINDS = [...];`, each a plain list of quoted
-       strings equal to the protocol's `Roles` and `MessageKinds`;
+       strings equal to the protocol's `Roles` and `MessageKinds`, and
+       `export const FRESH_REVIVE = true;` or `= false;`, equal to its
+       `FreshRevive`;
      - an entry in the test's `contractSamples` under the protocol's name:
        `messages`, one message of each type, whose kinds must be exactly
        `MessageKinds`, and `run`, which drives nodes until they have reported

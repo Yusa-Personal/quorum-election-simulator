@@ -261,8 +261,11 @@ export class Mochi {
     for (const s of [this.campaignSigil, this.leaderSigil]) s.dispose();
   }
 
-  /** livePose is what the member shows while it is alive; a stopped one shows DOWN. */
-  update(dt: number, t: number, m: MemberState, livePose: MemberPose, now: number, camera: THREE.Vector3, noLeader: boolean) {
+  /**
+   * livePose is what the member shows while it is alive; a stopped one shows DOWN, and shows the
+   * hover only when canRevive says that a click brings it back.
+   */
+  update(dt: number, t: number, m: MemberState, livePose: MemberPose, now: number, camera: THREE.Vector3, noLeader: boolean, canRevive = false) {
     const alive = m.alive;
     const shown: ShownPose = alive ? livePose : DOWN;
     const pose = shown.pose;
@@ -280,7 +283,7 @@ export class Mochi {
     this.root.rotation.y = lerpAngle(this.root.rotation.y, yaw, 1 - Math.exp(-dt * 5));
 
     this.sleep = damp(this.sleep, alive ? 0 : 1, 5, dt);
-    this.hover = damp(this.hover, this.hovered && alive ? 1 : 0, 12, dt);
+    this.hover = damp(this.hover, this.hovered && (alive || canRevive) ? 1 : 0, 12, dt);
 
     // Candidates hop; stopped members slump a little; everyone breathes.
     const hopping = pose === "candidate";

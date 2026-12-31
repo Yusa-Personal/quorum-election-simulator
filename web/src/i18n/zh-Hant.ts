@@ -34,6 +34,7 @@ export const zhHant = {
   "hud.legend.countdown": "選舉倒數（沒有隊長時）",
   "hud.legend.down": "停止",
   "hud.tip": "點一下成員讓它下線 · 拖曳旋轉視角",
+  "hud.tip.revive": "點一下成員讓它下線，再點一下讓它回來 · 拖曳旋轉視角",
   "hud.lang": "EN",
   "hud.lang.label": "切換為英文 · Switch to English",
   "role.leader": "隊長",
@@ -85,4 +86,5 @@ export const zhHant = {
   "bully.log.electionStarted": "成員 {member} 發起選舉",
   "bully.log.becameLeader": "成員 {member} 成為協調者",
   "bully.log.becameFollower": "成員 {member} 接受協調者",
+  "bully.log.revived": "成員 {member} 回來了",
 } as const satisfies Record<string, string>;

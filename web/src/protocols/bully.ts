@@ -1,10 +1,11 @@
-import { leaderStat } from "./shared";
+import { leaderStat, reviveView } from "./shared";
 import type { FeedLine, PacketStyleId, ProtocolView, RolePose, Stat } from "./types";
 
-// Mirror Roles and MessageKinds of bully.Protocol in internal/core/bully/bully.go. The
-// contract test in internal/core reads both lists from this file as written.
+// Mirror Roles, MessageKinds and FreshRevive of bully.Protocol in internal/core/bully/bully.go.
+// The contract test in internal/core reads all three from this file as written.
 export const ROLES = ["Follower", "Candidate", "Leader"];
 export const MESSAGE_KINDS = ["election", "answer", "coordinator", "heartbeat"];
+export const FRESH_REVIVE = true;
 
 /**
  * Bully leader election: the live member with the highest ID coordinates. It has no terms, no
@@ -16,6 +17,7 @@ export const bully: ProtocolView = {
   subtitleKey: "bully.subtitle",
   memberTitleKey: "member.name",
   stopLeaderKey: "bully.stopLeader",
+  ...reviveView(FRESH_REVIVE),
 
   stats(state): Stat[] {
     const live = state.members.filter((m) => m.alive).map((m) => m.id);
@@ -48,6 +50,8 @@ export const bully: ProtocolView = {
         return { key: "bully.log.becameFollower", params: { member: e.member }, tone: "info" };
       case "stopped":
         return { key: "log.stopped", params: { member: e.member }, tone: "bad" };
+      case "revived":
+        return { key: "bully.log.revived", params: { member: e.member }, tone: "good" };
       case "quorum_ended":
         return { key: "log.quorumEnded", params: {}, tone: "bad" };
       default:

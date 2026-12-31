@@ -1,4 +1,4 @@
-import { MEMBER_LEGEND, leaderStat } from "./shared";
+import { MEMBER_LEGEND, leaderStat, reviveView } from "./shared";
 import type { FeedLine, ProtocolView, RolePose } from "./types";
 
 /**
@@ -12,6 +12,7 @@ export function neutralView(id: string): ProtocolView {
     subtitleKey: "neutral.subtitle",
     memberTitleKey: "member.name",
     stopLeaderKey: "hud.killLeader",
+    ...reviveView(false), // Whether the protocol lets a member start again is unknown here
 
     stats: (state) => [
       leaderStat(state),

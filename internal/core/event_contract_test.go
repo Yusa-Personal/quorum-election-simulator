@@ -209,14 +209,21 @@ func forEachProtocol(t *testing.T, f func(t *testing.T, name string, p *protocol
 	}
 }
 
-// TestProtocolContractViews compares each protocol's Roles and MessageKinds with the lists
-// of its view in web/src/protocols.
+// tsBool returns the value of `export const <name> = true;` or `= false;` in src, and
+// false for ok when src has no such constant.
+func tsBool(src, name string) (value, ok bool) {
+	m := regexp.MustCompile(`(?m)^export const ` + name + ` = (true|false);`).FindStringSubmatch(src)
+	return m != nil && m[1] == "true", m != nil
+}
+
+// TestProtocolContractViews compares each protocol's Roles, MessageKinds and FreshRevive
+// with the constants of its view in web/src/protocols.
 func TestProtocolContractViews(t *testing.T) {
 	forEachProtocol(t, func(t *testing.T, name string, p *protocol.Protocol) {
 		path := protocolsTSDir + name + ".ts"
 		src, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatalf("protocol %q, ROLES and MESSAGE_KINDS: read %s: %v", name, path, err)
+			t.Fatalf("protocol %q, ROLES, MESSAGE_KINDS and FRESH_REVIVE: read %s: %v", name, path, err)
 		}
 		for _, l := range []struct {
 			goName, tsName string
@@ -231,6 +238,11 @@ func TestProtocolContractViews(t *testing.T) {
 				continue
 			}
 			compareLists(t, name, l.tsName, "Go (Protocol."+l.goName+")", l.goSide, "TypeScript ("+path+")", tsSide)
+		}
+		if revive, ok := tsBool(string(src), "FRESH_REVIVE"); !ok {
+			t.Errorf("protocol %q, FRESH_REVIVE: no `export const FRESH_REVIVE = true;` or `= false;` in %s", name, path)
+		} else if revive != p.FreshRevive {
+			t.Errorf("protocol %q, FRESH_REVIVE: Go (Protocol.FreshRevive) is %v but TypeScript (%s) is %v", name, p.FreshRevive, path, revive)
 		}
 	})
 }

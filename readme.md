@@ -113,6 +113,9 @@ With Bully, the page differs in these ways:
   of running members. Bully has no terms and no majority, so neither appears,
   and a member's label has no term.
 - **Split vote:** there is no such button, because Bully has no votes.
+- **Bringing a member back:** clicking a stopped member starts it again. It
+  remembers nothing from before it stopped, and becomes coordinator again if it
+  has the highest live ID. With Raft, clicking a stopped member does nothing.
 
 The page is in Traditional Chinese and English, with a `中` / `EN` toggle in
 the panel. It first shows the language of a `?lang=` parameter, then the saved
@@ -121,7 +124,7 @@ otherwise. In-page controls, with their Traditional Chinese labels:
 
 | Control | Effect |
 | --- | --- |
-| Click a member | Stops that member. |
+| Click a member | Stops that member. With Bully, clicking a stopped member brings it back with fresh state, as long as another member is still running. |
 | Drag | Rotates the view. |
 | `讓隊長下線` (stop the leader) | Stops the current leader. With Bully it reads `讓協調者下線`. |
 | `3` / `5` / `7` | Starts a fresh cluster with that many members. |
@@ -525,9 +528,9 @@ Current limitations:
   creates a fresh cluster rather than recovering a stopped member's state.
 - **Stopped members:** With Raft, a stopped member cannot come back, because it
   would have forgotten its term and vote. With Bully, it can start again with
-  fresh state while another member is alive, but only through
+  fresh state while another member is alive: click it on the page, which calls
   `POST /api/revive` of `serve` or `quorumSim.revive` of the WebAssembly build.
-  The page has no control for it and `play` has no command.
+  `play` has no command for it.
 - **Working-directory requirement:** Console output always works. The log file
   `log/log_output.txt` is written only when a writable `log/` directory exists
   in the working directory; otherwise the application prints one warning and
