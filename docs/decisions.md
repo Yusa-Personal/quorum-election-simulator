@@ -46,8 +46,8 @@ request and the `CI` run on `main` has passed, and then claims the next item.
     during a long Fix. A push that this makes stale is refused, as before.
   - A run that starts at 05:50 in Taipei can hand over until 08:50. The audit
     only lists, and does not fail, a merge after 08:00 (2026-12-27 "The audit
-    no longer relies on the runner's marker"). A last start at 04:50 avoids
-    this.
+    no longer relies on the runner's marker"). The 05:50 start is therefore
+    dropped once this entry has merged, and the last start is 04:50.
 - **Not tried yet.** No run has waited within a session or lasted this long.
   The owner reads the summary of the first night before relying on it.
 
