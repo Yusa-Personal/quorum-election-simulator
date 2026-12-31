@@ -3,6 +3,61 @@
 Dated decisions for this repository, newest first. To change a decision,
 add an entry naming the one it replaces. Keep earlier entries intact.
 
+## 2026-12-31 - A run waits for its merges and goes on to the next item
+
+Owner decision. A run of [night-runner.md](night-runner.md) (version 3.0) no
+longer ends when the next item of a chain waits for a pull request that the
+same run just opened. It waits until the merge queue has merged that pull
+request and the `CI` run on `main` has passed, and then claims the next item.
+
+- **Why.** The items of one chain, `web-bully-view` and the ten before it,
+  took 218.5 hours (2026-12-22 to 2026-12-31). For 74% of that time the next
+  item was ready and no run was working; building took 0.6%. Of 28 runner pull
+  requests, 23 had passed `check` and the Codex review about 2 minutes after
+  they opened. Pull request #88 was closed with the note that waiting within a
+  run would be the change to evaluate if ready items outnumber the runs.
+- **Why it works now.** The merge queue does not need a pull request to
+  contain the tip of `main`, and `pick` reads the merged dependencies afresh
+  on every call. The kit, the manifest and the task prompt do not change.
+- **When it waits.** Only when `pick` has no item for it and one of its own
+  pull requests is on its way. An independent item is still built meanwhile.
+- **When it ends.** Limits replace "3 items, nothing new after 45 minutes":
+  10 items, none claimed after 150 minutes; 30 section 6 actions, no tending
+  after 180 minutes. A run also ends when the `CI` run on `main` fails, when
+  a wait takes 20 minutes (a reviewer at its usage limit, for example), and
+  when `main` has changed the procedure, `AGENTS.md` or the manifest, so
+  turning R3 off also ends a run that is under way.
+- **One run at a time.** A run can now last past the next scheduled start. A
+  run therefore exits at its start when a runner pull request was updated in
+  the last 25 minutes or a claim is in progress. This also holds for a run
+  that the owner starts by hand right after touching one. The later starts of
+  a night stay useful: they pick up after a run that ended early.
+- **Wrong settings end the run.** After a `squash-settings` or
+  `kit-mismatch` refusal a run no longer goes on to claim items, because none
+  of them could land.
+- **Fresh context per item.** One subagent implements each item, because a run
+  that builds up to 10 items would otherwise carry each into the next.
+- **Consequences the owner accepts.**
+  - One night can use much more of the subscription's allowance than before,
+    and up to 10 items can reach `main` and the deploy before the owner looks.
+  - Items of a chain land one at a time, so a night has more deploys.
+  - Two runs can still overlap when one works for more than 25 minutes
+    without touching a pull request and has no claim in progress, for example
+    during a long Fix. A push that this makes stale is refused, as before.
+  - A run that starts at 05:50 in Taipei can hand over until 08:50. The audit
+    only lists, and does not fail, a merge after 08:00 (2026-12-27 "The audit
+    no longer relies on the runner's marker"). A last start at 04:50 avoids
+    this.
+- **Not tried yet.** No run has waited within a session or lasted this long.
+  The owner reads the summary of the first night before relying on it.
+
+This replaces, in the 2026-12-22 entry "The merge queue is the only way into
+main": the limits of one run; that a run only stops tending after a
+`squash-settings` or `kit-mismatch` refusal; that no deploy is checked between
+hand-offs, as far as the next claim goes; and, among the consequences, that a
+run usually ends before its hand-offs have merged and that a later run usually
+claims the next item of a chain.
+
 ## 2026-12-31 - Runner merges for page items, with tests kept and screenshots shown
 
 Owner decision. Items that change the page no longer need to wait for the
