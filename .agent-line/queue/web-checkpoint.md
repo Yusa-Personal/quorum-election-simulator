@@ -3,7 +3,7 @@ id: web-checkpoint
 status: ready
 created: 2026-12-30T19:06:00+08:00
 dependsOn: [cluster-checkpoint, web-raft-revive]
-merge: owner
+merge: runner
 ---
 ## Goal
 

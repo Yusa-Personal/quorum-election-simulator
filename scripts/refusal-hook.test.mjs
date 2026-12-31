@@ -55,7 +55,7 @@ test('REST merge path: refused, other API paths allowed, nothing refused when un
   unset(bash('gh api -X PUT repos/o/r/pulls/12/merge'));
 });
 
-test('git push: forcing, --mirror, --all, or a main destination refused', () => {
+test('git push: forcing, --mirror, --all, or a main or preview/main destination refused', () => {
   for (const cmd of [
     'git push -f origin claude/item-a',
     'git push --force origin claude/item-a',
@@ -73,6 +73,9 @@ test('git push: forcing, --mirror, --all, or a main destination refused', () => 
     "git push origin 'HEAD:main'",
     'git -C /repo push origin main',
     'git fetch origin && git push origin main',
+    'git push origin preview/main',
+    'git push origin HEAD:preview/main',
+    'git push origin HEAD:refs/heads/preview/main',
     'git push --mirror origin',
     'git push --all origin',
   ]) refused(bash(cmd));
@@ -89,10 +92,13 @@ test('git push: an item branch and the commands the procedure uses allowed', () 
     'git commit -m "push to main"',
     'git checkout main',
     'git merge origin/main',
+    'git merge origin/preview/main',
+    'git checkout preview/main',
     'git log --oneline main',
     'git push -u origin claude/item-main-menu',
     'cd x && git push origin claude/item-a',
     'gh api -X POST repos/o/r/pulls -f title="fix: x" -f head=claude/item-a -f base=main',
+    'gh api -X POST repos/o/r/pulls -f title="fix: x" -f head=claude/item-a -f base=preview/main',
     'gh api -X PATCH repos/o/r/pulls/12 -f title="[NEEDS-DECISION] feat(ui): add a counter"',
     'gh api -X POST repos/o/r/issues/12/comments -f body=review',
     'node /tmp/kit/src/cli.js tend --repo o/r --repo-dir /repo',

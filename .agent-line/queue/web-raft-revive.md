@@ -3,7 +3,7 @@ id: web-raft-revive
 status: ready
 created: 2026-12-30T19:05:00+08:00
 dependsOn: [raft-persisted-revive, web-hud-disclosure]
-merge: owner
+merge: runner
 ---
 ## Goal
 

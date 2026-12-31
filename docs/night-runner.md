@@ -1,17 +1,16 @@
-# Night runner (version 2.0)
+# Night runner (version 3.0)
 
 This is the complete procedure for the unattended Claude Code cloud task.
 While R3 is Enabled a run first tends runner pull requests, one after another,
-and hands each one that is ready to GitHub's merge queue. It then takes queue
-items, one after another, through implementation, critic review and a pull
-request into `main`. Section 8 sets the limits of both.
-The merge queue merges a pull request after the run handed it over. Each
-update of `main` deploys the WebAssembly site to Cloudflare Pages in production
-(decisions 2026-11-15 "Night runner" and 2026-12-22 "The merge queue is the
-only way into main").
+and merges each one that the kit clears into `preview/main`. It then takes
+queue items, one after another, through implementation, critic review and a
+pull request into `preview/main`. Section 8 sets the limits of both.
+A run never writes to `main`. The owner promotes `preview/main` to `main`, and
+each update of `main` deploys the WebAssembly site to Cloudflare Pages in
+production (decisions 2026-11-15 "Night runner" and 2026-12-31 "Night work
+lands on preview/main").
 
-In this file "queue" alone means the work items of section 2. GitHub's queue
-is always called the merge queue.
+In this file "queue" alone means the work items of section 2.
 
 ## 1. Rules that hold throughout
 
@@ -41,8 +40,9 @@ is always called the merge queue.
 
 ### 2.1 Items
 
-One file per item, `.agent-line/queue/<id>.md`. Queue changes reach `main`
-only through a pull request under [the agent rules](../AGENTS.md#agent-pipeline).
+One file per item, `.agent-line/queue/<id>.md`, read from `preview/main`.
+Queue changes reach `preview/main` only through a pull request under
+[the agent rules](../AGENTS.md#agent-pipeline).
 The night runner never writes under `.agent-line/queue/` or merges a pull
 request that changes that directory.
 
@@ -115,9 +115,9 @@ field. A title file holds one line with no line break at its end.
 | Read a pull request (`title`, `body`, `state`, `merged`, `merge_commit_sha`) | `gh api <repo>/pulls/<n>` |
 | Change its body | `gh api --method PATCH <repo>/pulls/<n> -F body=@<file>` |
 | Change its title | `gh api --method PATCH <repo>/pulls/<n> -F title=@<file>` |
-| Open a pull request | `gh api --method POST <repo>/pulls -f head=claude/item-<id> -f base=main -F title=@<title file> -F body=@<body file>` |
+| Open a pull request | `gh api --method POST <repo>/pulls -f head=claude/item-<id> -f base=preview/main -F title=@<title file> -F body=@<body file>` |
 | Post a comment | `gh api --method POST <repo>/issues/<n>/comments -F body=@<file>` |
-| Read the latest completed `CI` run for a push to `main` (`workflow_runs[0].conclusion`) | `gh api "<repo>/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1"` |
+| Read the latest completed `CI` run for a push to `preview/main` (`workflow_runs[0].conclusion`) | `gh api "<repo>/actions/workflows/ci.yml/runs?branch=preview/main&event=push&status=completed&per_page=1"` |
 
 To change a title or a body, a run first reads it into a file with this
 command, where `<field>` is `title` or `body`:
@@ -137,14 +137,14 @@ makes it says what to do instead.
 1. **Preflight.** Record the UTC time (`date -u +%Y-%m-%dT%H:%M:%SZ`) as the
    run's start.
    1. The repository is `Yusa-Personal/quorum-election-simulator`; otherwise exit.
-   2. Fetch and check out `main`; record its commit as the base. Fetch the kit
-      (above).
-   3. Read the latest completed run of the `CI` workflow for a push to `main`
-      (above, "GitHub calls"; its conclusion is the field
+   2. Fetch `main` and `preview/main`, check out `preview/main`, and record
+      its commit as the base. Fetch the kit (above).
+   3. Read the latest completed run of the `CI` workflow for a push to
+      `preview/main` (above, "GitHub calls"; its conclusion is the field
       `workflow_runs[0].conclusion`).
-      If it concluded anything other than `success`, exit and report it: the
-      site may be broken or undeployed, and that is the owner's to look at. A
-      run still in progress does not stop preflight.
+      If it concluded anything other than `success`, exit and report it:
+      `preview/main` may be broken, and that is the owner's to look at. A run
+      still in progress, or no completed run yet, does not stop preflight.
    4. If rollout step R3 (section 9) is **Enabled**, tend open runner pull
       requests until the loop of section 6 ends.
 2. **Select.** If the run has claimed 3 items, or more than 45 minutes have
@@ -176,30 +176,21 @@ makes it says what to do instead.
    committed to fix a failure here.
 8. **Decide the outcome** (section 4.4).
 9. **Push** without force and **open a ready-for-review pull request** into
-   `main` with the body of section 7. Title: a summary of the item, prefixed
-   `[FAILED] ` or `[NEEDS-DECISION] ` as section 4.4 says. Then return to a
-   clean checkout of `main`, as the end of section 6 says, and go back to
+   `preview/main` with the body of section 7. Title: a summary of the item,
+   prefixed `[FAILED] ` or `[NEEDS-DECISION] ` as section 4.4 says. Then
+   return to a clean checkout of `preview/main`, as the end of section 6 says,
+   and go back to
    step 2. Each item has its own claim, branch, critic review, report, full
    check and pull request; nothing found or tested for one item counts for
    another.
-10. **Run summary.** Read once each pull request this run handed to the merge
-    queue (section 6, **Merge**); wait for nothing. Then print one summary and
-    stop. It holds:
+10. **Run summary.** Print one summary and stop. It holds:
     - the run's start and end (UTC) and why the run ended;
     - each section 6 action: the pull request, the `action` and what came of
       it;
-    - under **Handed to the merge queue**, each pull request for which `merge`
-      answered `queued: true`, with the time of the hand-off. Next to each,
-      write **landed** and its `merge_commit_sha` when the read shows `merged`
-      true, and otherwise **not landed when the run ended**; when the read
-      failed, write **state not read**. A hand-off is not a merge: the merge
-      queue merges the pull request later, usually after the run has ended, or
-      removes it;
-    - each pull request whose hand-off has an unknown result
-      (`enqueue-unknown`), and each one found already in the merge queue;
-    - each pull request that `tend` listed as removed from the merge queue
-      (code `queue-failed`, `queue-dequeued` or `queue-removal-unreadable`),
-      with the reason's code and `detail`;
+    - under **Merged into preview/main**, each pull request that `merge`
+      merged, with its `mergeCommit`;
+    - each pull request held by `wait:freeze`, which means that a promotion
+      pull request from `preview/main` into `main` is open;
     - each entry of the `skipped` of every `pick` answer;
     - each item claimed: its id, its pull request and the `## Outcome` line of
       that pull request.
@@ -225,8 +216,17 @@ one, the outcome is `failed`:
 - `docs/night-runner.md`, `docs/decisions.md`, `AGENTS.md`, `CLAUDE.md`
 - `scripts/codex-review-gate.mjs`, `scripts/codex-review-gate.test.mjs`,
   `docs/codex-review-gate.md`, `scripts/refusal-hook.test.mjs`,
-  `scripts/no-local-paths.test.mjs`
+  `scripts/no-local-paths.test.mjs`, `scripts/existing-tests.test.mjs`
 - any symbolic link or submodule
+
+**Existing tests.** An existing test file that the item does not name stays
+as it is: a Go `_test.go` file, a `.test.mjs`, `.test.js` or `.test.ts` file,
+or a file under a `testdata/` directory. The item names a file by its full
+path anywhere above its `## Out of scope` heading. On a `claude/item-<id>`
+branch, `scripts/existing-tests.test.mjs`, part of the full check, fails when
+such a file is changed or deleted, so the outcome is `failed`. A run restores
+the file, or reports the item as `blocked` when the item cannot be done
+without that change. Adding a new test file needs no name.
 
 **Owner level.** Allowed when the item requires it, listed in the pull request
 body, and never merged by a run:
@@ -298,26 +298,28 @@ rounds. What is still blocking after the second round goes into the pull
 request body unchanged, and the outcome is `needs-decision`. Non-blocking items
 are listed in the body and not acted on.
 
-## 6. Tending runner pull requests and handing them to the merge queue
+## 6. Tending runner pull requests and merging them into preview/main
 
 Applies only while rollout step R3 (section 9) is **Enabled**.
 
-`main` takes a pull request only through GitHub's merge queue. A run does not
-merge. It hands a pull request to the merge queue (**Merge**, below), and the
-merge queue merges it later or removes it.
+A run merges only a `claude/item-<id>` pull request into `preview/main`, and
+only through the kit's `merge` (**Merge**, below). It never merges into `main`
+and never adds a pull request to a merge queue.
 
 **The loop.** The run repeats this section: it runs `tend`, acts on the
-answer, returns to a clean checkout of `main`, and runs `tend` again. Each
-`tend` answer other than `none` is one section 6 action, whatever comes of it.
-Before each `tend`, the run stops tending and goes on to step 2 of section 3
-when it has taken 10 section 6 actions, or when more than 45 minutes have
-passed since the run's start (compare `date -u` with the recorded time). It also stops tending when `tend` answers `none` and when
-a step below says so.
+answer, returns to a clean checkout of `preview/main`, and runs `tend` again.
+Each `tend` answer other than `none` is one section 6 action, whatever comes
+of it. Before each `tend`, the run stops tending and goes on to step 2 of
+section 3 when it has taken 10 section 6 actions, or when more than 45 minutes
+have passed since the run's start (compare `date -u` with the recorded time).
+It also stops tending when `tend` answers `none` and when a step below says so.
 
 Run `tend` (section 3, "The kit"). Its answer names at most one pull request
 (`pr`, with its head commit `headSha`) and an `action`, and lists each one it
 passes over in `skipped`. The owner takes a pull request out of this section by
 converting it to a draft or adding a `[FAILED] ` or `[NEEDS-DECISION] ` prefix.
+While a pull request from `preview/main` into `main` is open, `tend` holds
+every runner pull request with `wait:freeze`, so a run merges nothing then.
 The answer and its `reasons` are the only evidence for what follows. The run
 acts on that one pull request only:
 
@@ -329,35 +331,26 @@ acts on that one pull request only:
   what keeps a later `tend` from answering `review` again.
 - `fix`: **Fix**, below.
 - `update`: **Update**, below.
-- `merge`: **Merge**, below. Nothing else hands a pull request to the merge
-  queue.
+- `merge`: **Merge**, below. Nothing else merges a pull request.
 
-If the `action` is `mark`, `fix` or `update` and the answer's `reasons` hold
-code `in-merge-queue`, the pull request is in the merge queue, and GitHub
-refuses a push to it. Change nothing on it, name it in the run summary and
-stop tending.
-
-**The marker line.** The merge queue writes the title and body of a pull
-request as the commit message on `main`. The marker line is
-`Auto-Merged-By: quorum-night-runner`, the `runner` lane's `marker` in
-`.agent-line/manifest.json`. It tells a reader of the history that the night
-runner handed the pull request over, and the kit's `merge` refuses a pull
-request without it. No check of `main` relies on it. A run writes it just
-before its own hand-off (**Merge**, below) and leaves it in the body, whatever
-comes of the hand-off.
+**The marker line.** On this lane the kit's `merge` writes the commit message
+on `preview/main` itself: the line `Auto-Merged-By: quorum-night-runner`, the
+`runner` lane's `marker` in `.agent-line/manifest.json`. It tells a reader of
+the history that the night runner merged the pull request. No check relies on
+it, and a run writes nothing into the body for it.
 
 **Fix.** Check out the branch. If a reason has verdict `fix:ci`, first run the
-full check on the head merged locally with the current `main`; if it passes,
-the failure did not reproduce: prefix the title `[NEEDS-DECISION] ` and add
-"Check failure did not reproduce on <head>; left for the owner." Otherwise fix
-what every reason whose verdict begins with `fix:` names: a `fix:ci` reason
-is a failing check, and a `fix:codex` reason is a P0 or P1 finding of the
-trusted reviewer account named in
+full check on the head merged locally with the current `preview/main`; if it
+passes, the failure did not reproduce: prefix the title `[NEEDS-DECISION] `
+and add "Check failure did not reproduce on <head>; left for the owner."
+Otherwise fix what every reason whose verdict begins with `fix:` names: a
+`fix:ci` reason is a failing check, and a `fix:codex` reason is a P0 or P1
+finding of the trusted reviewer account named in
 [codex-review-gate.md](codex-review-gate.md) on the head. P2 and P3
 findings and every other comment are not acted on. The fix changes no
-section 4.2 path. Commit the fix locally with the trailer
-`Review-fix-round: <n>`, where `<n>` is one more than the number of lines
-beginning with `Review-fix-round:` in
+section 4.2 path and no existing test file that the item does not name.
+Commit the fix locally with the trailer `Review-fix-round: <n>`, where `<n>`
+is one more than the number of lines beginning with `Review-fix-round:` in
 `git log --first-parent --format=%B <merge base>..<head>`, so that the
 critic's diff includes it, then run the full check and one critic round on
 that commit. If either fails, push nothing and discard the local commit:
@@ -365,19 +358,15 @@ prefix the title `[NEEDS-DECISION] ` and add "Review fix failed: <check or
 critic item>." Otherwise append one line to `## Review fixes`, push without
 force, and request a review (below).
 
-**Update.** Merge `main` into the branch (a merge commit, never a rebase), run
-the full check, push without force, and request a review (below). A conflict
-or a failing check pushes nothing: prefix the title `[NEEDS-DECISION] ` and
-add "Update from main failed: <conflict or check>." This is not a fix round.
-A reason with code `queue-failed` on an `update` answer means that the merge
-queue removed the pull request and `main` has moved since. Update handles it
-in the same way, and the review request below is what gets its new head
-reviewed.
+**Update.** Merge `preview/main` into the branch (a merge commit, never a
+rebase), run the full check, push without force, and request a review
+(below). A conflict or a failing check pushes nothing: prefix the title
+`[NEEDS-DECISION] ` and add "Update from preview/main failed: <conflict or
+check>." This is not a fix round.
 
-**A refused push.** If GitHub refuses the push under Fix or Update, the pull
-request entered the merge queue or its branch moved after `tend` answered.
-Post no comment, change nothing more on it, name it in the run summary and
-stop tending.
+**A refused push.** If GitHub refuses the push under Fix or Update, the branch
+moved after `tend` answered. Post no comment, change nothing more on it, name
+it in the run summary and stop tending.
 
 **Requesting a review.** The native reviewer reviews a pull request when it
 opens and does not review later commits on its own
@@ -385,66 +374,47 @@ opens and does not review later commits on its own
 push under Fix or Update, or for a `review` answer, post one comment whose
 whole text is the reviewer's mention followed by the word `review`, with the
 comment call of section 3 ("GitHub calls"). Post it once for that push or
-answer, and never while a merge of that pull request is in progress.
+answer.
 
-**Merge.** This hands the pull request to the merge queue. In order:
+**Merge.** Run the kit's `merge` with `--pr` set to the answer's `pr`. It
+exits `0` only with `merged: true`; with every other answer it exits
+non-zero, and the object with `merged` it prints is still its answer. Act on
+its answer; the first case that matches applies:
 
-1. **Write the marker line.** Read the body of the pull request into a file
-   (section 3, "GitHub calls"). If no line of its `body` equals the marker line, append an empty
-   line and the marker line to the end of `body` and write it with the `PATCH`
-   call. Change nothing else in the body.
-2. **Run the kit's `merge`** with `--pr` set to the answer's `pr`. It exits
-   `0` only with `queued: true`. With every other answer below it exits
-   non-zero, and the object with `merged` it prints is still its answer.
-3. **Act on its answer.** The first case that matches applies.
-   - no answer (section 3, "The kit"), or `merged: true`, which cannot happen
-     on a lane that merges through the merge queue: unknown state under
-     section 1. Whether a request was sent is not known. The run exits and
-     reports why, writing nothing more.
-   - `queued: true`: the pull request is in the merge queue. Change nothing on
-     it. Record the pull request, its `headSha` and the UTC time for the run
-     summary.
-   - `reasons` that hold code `in-merge-queue`: the pull request entered the
-     merge queue after `tend` answered. Change nothing more, and name the pull
-     request in the run summary as already in the merge queue.
-   - `reason` `enqueue-unknown`: the request may have been sent, and its
-     result could not be read, so the pull request may be in the merge queue.
-     Change nothing, do not run `merge` for this pull request again in this
-     run, name it in the run summary and stop tending. A later run acts on what
-     its own `tend` answers for the pull request.
-
-   In every case below, the pull request is not in the merge queue.
-   - `reasons` that hold code `collect-failed`: unknown state under section 1.
-     The run exits and reports why, writing nothing more.
-   - a `verdict` that begins with `wait:`: change nothing more and stop
-     tending.
-   - `reason` `squash-settings` or `kit-mismatch`: the repository's settings
-     or the kit pin are wrong, not the pull request, and every hand-off would
-     be refused in the same way. Change nothing more, put the `reason` and its
-     `detail` in the run summary for the owner, and stop tending.
-   - Any other answer: prefix the title `[NEEDS-DECISION] ` and add
-     "Merge refused: <verdict>, <reason code>." under `## Review fixes`, where
-     the reason code is the answer's `reason` when it has one, and otherwise
-     the `code` of the first entry of its `reasons`. This covers `reason`
-     `merge-failed` (GitHub refused the request, and nothing entered the merge
-     queue), `reason` `marker-missing`, and every verdict other than `merge`
-     that is not named above.
+- no answer (section 3, "The kit"): unknown state under section 1. Whether a
+  request was sent is not known. The run exits and reports why, writing
+  nothing more.
+- `merged: true`: add under `## Review fixes` in the body: "Merged into
+  preview/main by the night runner at <UTC ISO 8601>." Record the pull
+  request and its `mergeCommit` for the run summary.
+- `reasons` that hold code `collect-failed`: unknown state under section 1.
+  The run exits and reports why, writing nothing more.
+- a `verdict` that begins with `wait:`: change nothing more and stop tending.
+- `reason` `merge-failed`: the merge request was sent and its result is not
+  known, since a request can time out after GitHub merged the pull request.
+  Read the pull request again (section 3, "GitHub calls"). When it is merged,
+  act as for `merged: true`. When it is open and not merged, take the last
+  case below. When the read fails or shows neither, that is unknown state
+  under section 1: the run exits and reports why, writing nothing more.
+- `reason` `kit-mismatch`: the kit pin is wrong, not the pull request, and
+  every merge would be refused in the same way. Change nothing more, put the
+  `reason` and its `detail` in the run summary for the owner, and stop
+  tending.
+- Any other answer: prefix the title `[NEEDS-DECISION] ` and add
+  "Merge refused: <verdict>, <reason code>." under `## Review fixes`, where
+  the reason code is the answer's `reason` when it has one, and otherwise
+  the `code` of the first entry of its `reasons`.
 
 Whatever the action, unless the run has exited, it then returns to a clean
-checkout of `main` before the next `tend` and before step 2 of section 3: it
-aborts an unfinished merge, discards uncommitted and untracked files, fetches
-`main` and checks it out. A pull request in the merge queue is still open. It
-counts toward `max_open`, and it satisfies a dependent's `dependsOn` only once
-the merge queue has merged it, so the next item of a chain is usually claimed
-by a later run.
+checkout of `preview/main` before the next `tend` and before step 2 of
+section 3: it aborts an unfinished merge, discards uncommitted and untracked
+files, fetches `preview/main` and checks it out. A merged pull request
+satisfies a dependent's `dependsOn` at once, so the next item of a chain can
+be claimed in the same run.
 
-The merge queue builds each pull request on top of `main` and of the pull
-requests ahead of it, runs the required checks on that merge group and merges
-what passes. Pull requests handed over in one run usually land together, in
-one update of `main` and one deploy. The run waits for neither. The next
-run's preflight (step 1.3) reads the result of the deploy and exits if it
-failed. A run never reverts a merge and never takes a pull request out of the
-merge queue. Both are the owner's (decision 2026-11-15 "Night runner").
+A run never reverts a merge and never opens, updates or merges a pull request
+from `preview/main` into `main`. Promotion to `main` is the owner's (decision
+2026-12-31 "Night work lands on preview/main").
 
 ## 7. Pull request body (run record)
 
@@ -474,9 +444,8 @@ merge queue. Both are the owner's (decision 2026-11-15 "Night runner").
 Base <sha>, tip <sha>, started and ended (UTC)
 ```
 
-The merge queue writes the title and this body as the commit message on
-`main`. The marker line of section 6 is not in the body when the pull request
-opens.
+The kit's `merge` writes the commit message on `preview/main` (section 6,
+"The marker line"); the body stays on the pull request as the run record.
 
 ## 8. Limits and scheduled task settings
 
@@ -498,4 +467,4 @@ runs, the owner pauses the task's schedule.
 
 | Step | What it turns on | Status |
 | --- | --- | --- |
-| R3 | Section 6: tending and handing over to the merge queue | Enabled |
+| R3 | Section 6: tending and merging into `preview/main` | Enabled |

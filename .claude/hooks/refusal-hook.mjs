@@ -3,11 +3,11 @@
 // call as JSON on stdin. Exits 2 with one line on stderr to refuse the call,
 // and 0 to allow it. It refuses a merge tool call, a command that names the
 // REST merge path, and a `git push` that forces, uses `--mirror` or `--all`,
-// or whose destination is `main`. A command built to avoid these patterns
+// or whose destination is `main` or `preview/main`. A command built to avoid these patterns
 // passes.
 import { readFileSync } from 'node:fs';
 
-const PROTECTED = new Set(['main']);
+const PROTECTED = new Set(['main', 'preview/main']);
 const MERGE_PATH = /pulls\/[^/\s]+\/merge/;
 
 // Splits a shell command into simple commands, each a list of words. Handles

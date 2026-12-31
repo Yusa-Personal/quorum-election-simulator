@@ -6,8 +6,10 @@ on:
   # A merge queue requires `check` on its temporary group commit too.
   merge_group:
     types: [checks_requested]
+  # A push to preview/main runs `check` for the night runner's preflight;
+  # only a push to main deploys (the deploy job below).
   push:
-    branches: [main]
+    branches: [main, preview/main]
 
 permissions:
   contents: read
