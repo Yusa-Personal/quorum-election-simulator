@@ -32,6 +32,12 @@ request and the `CI` run on `main` has passed, and then claims the next item.
   the last 25 minutes or a claim is in progress. This also holds for a run
   that the owner starts by hand right after touching one. The later starts of
   a night stay useful: they pick up after a run that ended early.
+- **Schedule.** The task starts every day at 02:50, 03:50 and 04:50 in Taipei.
+  Before, it started from Monday to Friday, and also at 05:50. A run that
+  starts at 05:50 could now hand over until 08:50, and the audit only lists,
+  and does not fail, a merge after 08:00 (2026-12-27 "The audit no longer
+  relies on the runner's marker"). The audit already runs every day with the
+  same hours, so it covers the weekend without a change.
 - **Wrong settings end the run.** After a `squash-settings` or
   `kit-mismatch` refusal a run no longer goes on to claim items, because none
   of them could land.
@@ -44,10 +50,6 @@ request and the `CI` run on `main` has passed, and then claims the next item.
   - Two runs can still overlap when one works for more than 25 minutes
     without touching a pull request and has no claim in progress, for example
     during a long Fix. A push that this makes stale is refused, as before.
-  - A run that starts at 05:50 in Taipei can hand over until 08:50. The audit
-    only lists, and does not fail, a merge after 08:00 (2026-12-27 "The audit
-    no longer relies on the runner's marker"). The owner therefore
-    drops the 05:50 start, and the last start is 04:50.
 - **Not tried yet.** No run has waited within a session or lasted this long.
   The owner reads the summary of the first night before relying on it.
 
