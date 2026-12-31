@@ -2,7 +2,7 @@
 id: docs-bully
 status: ready
 created: 2026-12-28T16:04:00+08:00
-dependsOn: [web-bully-view]
+dependsOn: [web-bully-view, docs-diagrams-protocols]
 merge: runner
 ---
 ## Goal

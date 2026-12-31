@@ -15,6 +15,7 @@
     "scripts/refusal-hook.test.mjs",
     "scripts/no-local-paths.test.mjs",
     "scripts/existing-tests.test.mjs",
+    "scripts/screenshots.test.mjs",
     "docs/codex-review-gate.md",
     "docs/night-runner.md",
     "docs/decisions.md",
@@ -25,15 +26,15 @@
   "lanes": {
     "runner": {
       "kind": "queue",
-      "base": "preview/main",
+      "base": "main",
       "auto_merge": true,
+      "merge": "queue",
       "tier": {
         "default": "hold",
         "auto": ["cmd/**", "internal/**", "web/**", "scripts/**", "docs/**", "readme.md"]
       },
       "max_fix_rounds": 3,
       "max_open": 5,
-      "freeze_while_open": { "head": "preview/main", "base": "main" },
       "marker": "Auto-Merged-By: quorum-night-runner"
     }
   }

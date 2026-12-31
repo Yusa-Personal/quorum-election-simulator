@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 // and is not checked either; the pull request job then is.
 const RULE = 'docs/night-runner.md section 4.2';
 const ITEM_BRANCH = /^claude\/item-([a-z0-9-]+)$/;
-const LANE_BASE = 'origin/preview/main';
+const LANE_BASE = 'origin/main';
 
 // Go tests, the scripts' tests and Go test data.
 export const guarded = (file) =>

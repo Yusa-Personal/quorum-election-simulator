@@ -28,10 +28,7 @@ adapter and fixtures. No findings and no summary are different states.
 
 ## Events, permissions and recovery
 
-PR open/synchronize/reopen/ready events initialize the status. Only a PR
-into main gets the status. A night runner PR into `preview/main` gets none:
-the kit reads the Codex review of its head itself
-([night-runner.md](night-runner.md), section 6). Bot issue-comment
+PR open/synchronize/reopen/ready events initialize the status. Bot issue-comment
 create/edit/delete events reevaluate it, including the sticky summary updates.
 Each run fetches all pages of comments and reviews, reads the current PR, and
 writes to its head SHA rather than the default branch SHA of the event.
