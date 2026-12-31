@@ -3,7 +3,7 @@ id: cluster-checkpoint
 status: ready
 created: 2026-12-30T19:03:00+08:00
 dependsOn: [raft-persisted-revive]
-merge: owner
+merge: runner
 ---
 ## Goal
 

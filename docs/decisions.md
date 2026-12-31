@@ -3,6 +3,50 @@
 Dated decisions for this repository, newest first. To change a decision,
 add an entry naming the one it replaces. Keep earlier entries intact.
 
+## 2026-12-31 - Runner merges for page items, with tests kept and screenshots shown
+
+Owner decision. Items that change the page no longer need to wait for the
+owner before they merge. In exchange, a night run proves what it did:
+it may not change an existing test that its item does not name, and a pull
+request that changes the page shows screenshots in its body. Both are checked
+by scripts in the full check and in CI, not by the run's own word.
+
+- **Why.** Of 52 queue items, 24 were `merge: owner`. Thirteen merged owner
+  pull requests were counted on 2026-12-25, and 8 of them held up a dependent
+  item that was otherwise ready. On 2026-12-31 all 8 unclaimed items waited
+  behind two owner pull requests. Most owner holds were there so the owner
+  could see a page change before it merged. A separate review branch was
+  considered and dropped: the owner does not need a review step before the
+  deploy, and a revert is enough for a change that turns out wrong.
+- **Owner holds.** `merge: owner` stays for an item the owner wants to judge
+  before it merges, but no longer only because the change is visible. The six
+  unclaimed owner items become `merge: runner` (pull request that adds this
+  entry); the owner keeps any of them as owner by changing it back. #161 and
+  #162 keep `merge: owner`.
+- **Existing tests** ([night-runner.md](night-runner.md), section 4.2).
+  `scripts/existing-tests.test.mjs` fails on a `claude/item-<id>` branch that
+  changes or deletes an existing test file its item does not name. Replayed on
+  the merged runner pull requests, it would have failed four of them (#140,
+  #143, #151, #153), each of which changed a Go test file its item did not
+  name. An item that needs an existing test changed names it by full path.
+- **Screenshots** ([night-runner.md](night-runner.md), section 4.5). A run
+  cannot upload an image to a pull request, so it commits the screenshots in
+  one commit of its branch, removes them in the next, and links them at the
+  first commit. `scripts/screenshots.test.mjs` fails the pull request's CI
+  when one of 375 and 1280 px in `zh-Hant` and `en` is missing or is not a
+  file of that commit. A run that cannot take them opens the pull request as
+  `[NEEDS-DECISION] `.
+- **Both checks** are hold paths and fail-level paths, so a run cannot change
+  them, and both run inside the required `check` status.
+- **Unchanged.** The lane, the merge queue, the prompt and the repository
+  settings.
+- **Consequences the owner accepts.**
+  - A page change can reach `main` and the deploy before the owner sees it;
+    the owner reverts it after the fact.
+  - An item that changes an existing test it does not name fails that night.
+  - #161 and #162 change existing tests their items do not name. A new push
+    to either would fail the check; the owner merges them as they are.
+
 ## 2026-12-27 - The audit no longer relies on the runner's marker
 
 Owner decision. The night runner writes the line
@@ -683,7 +727,10 @@ You are the night runner for Yusa-Personal/quorum-election-simulator.
 ### Example queue item
 
 Use `merge: owner` to hold the implementation pull request for the owner's
-decision, for example when a change is visible on the page. See the
+decision before it merges. A change visible on the page does not need it: the
+pull request shows screenshots (decision 2026-12-31 "Runner merges for page
+items, with tests kept and screenshots shown"). Name by its full path every
+existing test file the item may change. See the
 [interactive merge rules](../AGENTS.md#agent-pipeline).
 
 ```markdown

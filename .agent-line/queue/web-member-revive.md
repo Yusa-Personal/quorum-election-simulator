@@ -3,7 +3,7 @@ id: web-member-revive
 status: ready
 created: 2026-12-30T12:01:00+08:00
 dependsOn: [member-revive, web-bully-view, docs-bully]
-merge: owner
+merge: runner
 ---
 ## Goal
 

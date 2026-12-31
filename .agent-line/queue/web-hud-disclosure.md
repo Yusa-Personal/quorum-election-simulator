@@ -3,7 +3,7 @@ id: web-hud-disclosure
 status: ready
 created: 2026-12-30T19:04:00+08:00
 dependsOn: [web-member-revive]
-merge: owner
+merge: runner
 ---
 ## Goal
 

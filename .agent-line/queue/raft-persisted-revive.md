@@ -3,7 +3,7 @@ id: raft-persisted-revive
 status: ready
 created: 2026-12-30T19:02:00+08:00
 dependsOn: [protocol-persist-raft, web-member-revive]
-merge: owner
+merge: runner
 ---
 ## Goal
 

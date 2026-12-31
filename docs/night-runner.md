@@ -1,4 +1,4 @@
-# Night runner (version 2.0)
+# Night runner (version 2.1)
 
 This is the complete procedure for the unattended Claude Code cloud task.
 While R3 is Enabled a run first tends runner pull requests, one after another,
@@ -168,6 +168,7 @@ makes it says what to do instead.
    with `result: blocked` and the questions. If nothing needs to change, go to
    step 6 with `result: no-op`.
 5. **Critic review** (section 5), with its fixes committed.
+   **Screenshots** (section 4.5) when the diff changes the page.
 6. **Report.** Write `.agent-line/reports/<id>.md` (section 4.3) and commit
    it. This commit is the tip; nothing is committed to this branch after it
    in this run.
@@ -225,8 +226,19 @@ one, the outcome is `failed`:
 - `docs/night-runner.md`, `docs/decisions.md`, `AGENTS.md`, `CLAUDE.md`
 - `scripts/codex-review-gate.mjs`, `scripts/codex-review-gate.test.mjs`,
   `docs/codex-review-gate.md`, `scripts/refusal-hook.test.mjs`,
-  `scripts/no-local-paths.test.mjs`
+  `scripts/no-local-paths.test.mjs`, `scripts/existing-tests.test.mjs`,
+  `scripts/screenshots.test.mjs`, `scripts/git-fetch.mjs`,
+  `scripts/git-fetch.test.mjs`
 - any symbolic link or submodule
+
+**Existing tests.** An existing test file that the item does not name stays
+as it is: a Go `_test.go` file, a `.test.mjs`, `.test.js` or `.test.ts` file,
+or a file under a `testdata/` directory. The item names a file by its full
+path anywhere above its `## Out of scope` heading. On a `claude/item-<id>`
+branch, `scripts/existing-tests.test.mjs`, part of the full check, fails when
+such a file is changed or deleted, so the outcome is `failed`. A run restores
+the file, or reports the item as `blocked` when the item cannot be done
+without that change. Adding a new test file needs no name.
 
 **Owner level.** Allowed when the item requires it, listed in the pull request
 body, and never merged by a run:
@@ -258,7 +270,7 @@ must answer for a `blocked` item, and is empty otherwise.
 | Outcome | When | Title prefix |
 | --- | --- | --- |
 | `failed` | the full check fails on the tip, a fail-level path is in the diff, or the content was withheld (below) | `[FAILED] ` |
-| `needs-decision` | the critic still has a blocking item after two rounds, the critic could not run, or the report says `blocked` | `[NEEDS-DECISION] ` |
+| `needs-decision` | the critic still has a blocking item after two rounds, the critic could not run, the report says `blocked`, or the screenshots of section 4.5 could not be taken | `[NEEDS-DECISION] ` |
 | `no-op` | the report says `no-op` | none |
 | `done` | everything else | none |
 
@@ -275,6 +287,27 @@ changed the test. That commit is now the tip, and step 7 of section 3 runs on
 it. The pull request body quotes nothing from the withheld commits, also not
 in the critic's items. If the test fails on this commit too, the run pushes
 nothing and stops, as after a claim in unknown state (section 1).
+
+### 4.5 Screenshots
+
+A diff that changes the page, any file under `web/src/` other than a test or
+an `.html` file at the top of `web/`, shows its result in the pull request.
+Before the report, the run serves the tip's build and takes one screenshot at
+375 px and one at 1280 px wide in each language, `zh-Hant` and `en`, of the
+state the item's acceptance criteria describe; more when the criteria name
+more states. It saves them as PNG under `docs/screenshots/<id>/`, commits
+them alone as `docs: screenshots for <id>`, then removes that directory in
+the next commit, `docs: remove screenshots for <id>`, so that they do not land
+on `main`. The pull request body lists them under `## Screenshots` (section
+7), each as `![<width> <language> <state>](https://raw.githubusercontent.com/Yusa-Personal/quorum-election-simulator/<commit>/docs/screenshots/<id>/<file>.png)`,
+where `<commit>` is the first of the two commits. In the pull request's CI,
+`scripts/screenshots.test.mjs` fails when an image for a width and language is
+missing from that section, is not a PNG file of that commit, or is not as wide
+as its alt text says (that width, or two or three times it on a high-density
+screen). When the run cannot
+take them, it opens the pull request without them and the outcome is
+`needs-decision`. A Fix (section 6) that changes the page takes them again in
+the same way and replaces the links.
 
 ## 5. Critic review
 
@@ -463,6 +496,9 @@ merge queue. Both are the owner's (decision 2026-11-15 "Night runner").
 
 ## Critic review
 <rounds run; blocking items left, verbatim; non-blocking items>
+
+## Screenshots
+<section 4.5 images, one per line; "none: the page is unchanged" otherwise>
 
 ## Unresolved
 <verification not performed and why; open questions>
