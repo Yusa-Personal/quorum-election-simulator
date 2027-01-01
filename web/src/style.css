@@ -165,13 +165,16 @@ ul {
   list-style: none;
 }
 
-/* --- Title card --- */
-.title-card {
+/* --- Title card, and the settings that open below it --- */
+.top {
   position: absolute;
   top: var(--gap);
   left: var(--gap);
   width: 388px;
-  padding: 18px 20px 14px;
+}
+
+.title-card {
+  padding: 16px 20px;
 }
 
 h1 {
@@ -211,25 +214,11 @@ h1 span {
   min-width: 34px;
 }
 
-/* English labels are wider than the Chinese ones: tighten the controls, not widen the card, which would cover member numbers */
-html[lang="en"] .controls {
-  gap: 6px;
-}
-
+/* English labels are wider than the Chinese ones: tighten the buttons, not widen the card, which would cover member numbers */
 html[lang="en"] .btn {
   padding: 0 8px;
   font-size: 12px;
   letter-spacing: 0;
-}
-
-@media (max-width: 640px) {
-  html[lang="en"] .controls {
-    gap: 4px;
-  }
-
-  html[lang="en"] .segmented button {
-    min-width: 30px;
-  }
 }
 
 /* Gold rule with a small diamond in the middle */
@@ -322,85 +311,32 @@ html[lang="en"] .btn {
   stroke-linejoin: round;
 }
 
-/* Member roster: one small seal per member */
-.roster {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 12px;
-}
-
-.roster li {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 1.5px solid var(--sage);
-  background: rgba(255, 255, 255, 0.55);
-  font-size: 12px;
-  color: var(--ink);
-  transition: background 0.3s ease, border-color 0.3s ease, opacity 0.3s ease;
-}
-
-.roster b {
-  font-weight: 700;
-  line-height: 1;
-}
-
-.roster span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-.roster li.candidate {
-  border-color: var(--lavender);
-  background: #e4def6;
-  box-shadow: 0 0 0 2.5px rgba(169, 155, 214, 0.3);
-}
-
-.roster li.leader {
-  border-color: #b8923f;
-  background: linear-gradient(160deg, #f6e6b9, #e2c27c);
-  box-shadow: 0 0 0 2.5px rgba(217, 181, 106, 0.32);
-  color: #4d3a12;
-}
-
-.roster li.down {
-  border: 1.5px dashed var(--grey);
-  background: transparent;
-  color: var(--ink-faint);
-}
-
-.roster li.down b {
-  text-decoration: line-through;
-  text-decoration-thickness: 1px;
-}
-
 /* --- Controls --- */
 .controls {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 14px;
+  gap: 6px;
+  margin-top: 13px;
 }
 
-.controls + .controls {
-  margin-top: 8px;
+.actions .btn {
+  padding: 0 10px;
 }
 
-.spacer {
-  flex: 1;
+.actions .settings-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 9px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
 }
 
-/* In a full row the empty spacer gives up most of its two gaps, so that a long stop button ends inside the card; with room to spare nothing moves */
-@media (min-width: 641px) {
-  .spacer {
-    margin: 0 -5px;
-  }
+.settings-toggle svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
 }
 
 .ctl-label {
@@ -435,14 +371,6 @@ button {
   font-weight: 500;
   color: var(--ink-soft);
   transition: background 0.2s ease, color 0.2s ease;
-}
-
-/* The six slow-motion presets share their row with the pause button: narrow them so that it, and the wider "Resume", end inside the card */
-@media (min-width: 641px) {
-  .segmented button[data-scale] {
-    min-width: 28px;
-    padding: 0 5px;
-  }
 }
 
 .segmented button:hover {
@@ -488,14 +416,12 @@ button {
   box-shadow: inset 0 1px 3px rgba(40, 32, 60, 0.25);
 }
 
-.btn[aria-pressed="true"] {
-  border-color: var(--lavender-ink);
-  background: var(--lavender-ink);
-  color: #fbf7ee;
-}
-
-.btn[aria-pressed="true"]:hover:not(:disabled) {
-  background: #4f4585;
+/* On, but not filled: the primary button stays the only filled one */
+.btn[aria-pressed="true"],
+.btn[aria-expanded="true"] {
+  border-color: var(--lavender);
+  background: #ece7f8;
+  color: var(--lavender-ink);
 }
 
 .btn:disabled {
@@ -508,30 +434,107 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+/* --- Popovers: the settings below the card, the legend above its button --- */
+.popover {
+  position: absolute;
+  z-index: 1;
+  display: none;
+  background: var(--paper-solid);
+}
+
+.popover.open {
+  display: block;
+}
+
+.settings {
+  top: calc(100% + 8px);
+  left: 0;
+  width: 100%;
+  padding: 14px 20px;
+}
+
+/* One section per row, each under a hairline; a further section only needs the same class */
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline-soft);
+  background: transparent;
+}
+
+.settings-row .segmented {
+  margin-right: auto;
+}
+
+.settings-row .ctl-label {
+  min-width: 54px;
+}
+
+.switch {
+  padding: 0;
+  text-align: left;
+}
+
+.switch i {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: #8f89a0;
+  transition: background 0.2s ease;
+}
+
+.switch i::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fffdf8;
+  box-shadow: 0 1px 3px rgba(40, 32, 60, 0.3);
+  transition: transform 0.2s ease;
+}
+
+.switch[aria-checked="true"] i {
+  background: var(--sage-ink);
+}
+
+.switch[aria-checked="true"] i::before {
+  transform: translateX(16px);
+}
+
 .conn {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-top: 11px;
+  gap: 8px;
+  padding-top: 11px;
   font-size: 11.5px;
   letter-spacing: 0.03em;
   color: var(--ink-soft);
 }
 
-.conn i {
+.conn-dot {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--sage);
-  box-shadow: 0 0 0 3px rgba(143, 189, 155, 0.28);
+  box-shadow: 0 0 0 2px rgba(143, 189, 155, 0.28);
 }
 
-.conn.offline i {
+.conn-dot.offline {
   background: var(--rust);
-  box-shadow: 0 0 0 3px rgba(201, 138, 120, 0.28);
+  box-shadow: 0 0 0 2px rgba(201, 138, 120, 0.28);
 }
 
-/* --- Bottom dock: feed on the left, legend on the right --- */
+/* --- Bottom dock: feed on the left, the legend button on the right --- */
 .dock {
   position: absolute;
   left: var(--gap);
@@ -575,8 +578,7 @@ h2 {
   transition: background 0.2s ease, color 0.2s ease;
 }
 
-.chip-btn:hover,
-.chip-btn[aria-expanded="true"].legend-toggle {
+.chip-btn:hover {
   background: rgba(255, 253, 248, 0.8);
   color: var(--ink);
 }
@@ -597,13 +599,66 @@ h2 {
   transform: rotate(180deg);
 }
 
-.legend-toggle {
-  display: none;
+/* The legend button, a small panel of its own in the corner */
+.legend-corner {
+  position: relative;
+}
+
+.corner-btn {
+  height: 46px;
+  padding: 0 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--gold-ink);
+  pointer-events: auto;
+}
+
+.corner-btn:hover,
+.corner-btn[aria-expanded="true"] {
+  background: var(--paper-solid);
 }
 
 .feed {
-  width: 340px;
+  width: 400px;
   padding: 12px 16px 12px;
+}
+
+/* Collapsed: the latest line and the toggle share one row */
+.feed.collapsed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px 10px 8px 16px;
+}
+
+.feed.collapsed h2 {
+  display: none;
+}
+
+.feed.collapsed .panel-head {
+  order: 2;
+}
+
+.feed.collapsed .feed-list {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* The one visible line may take two rows, so its end (a vote count) is not cut */
+.feed.collapsed .feed-list li {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
 }
 
 .feed-list {
@@ -613,7 +668,7 @@ h2 {
 }
 
 .feed-list:empty::before {
-  content: "等待第一個事件…";
+  content: attr(data-empty);
   display: block;
   padding: 3px 0;
   color: var(--ink-faint);
@@ -623,8 +678,6 @@ h2 {
   position: relative;
   padding: 3px 0 3px 15px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--ink);
   animation: feed-in 0.4s ease-out;
 }
@@ -689,6 +742,8 @@ h2 {
 }
 
 .legend {
+  right: 0;
+  bottom: calc(100% + 8px);
   padding: 12px 18px 12px;
   font-size: 12.5px;
 }
@@ -744,19 +799,35 @@ h2 {
   .tip {
     display: none;
   }
+
+  /* No room below the card: the settings open beside it */
+  .settings {
+    top: 0;
+    left: calc(100% + 8px);
+    width: min(360px, calc(100vw - 100% - 2 * var(--gap) - 8px));
+    max-height: calc(100vh - 2 * var(--gap));
+    overflow-y: auto;
+  }
 }
 
-/* Phones: a compact strip on top, a one-line feed at the bottom, legend on demand */
+/* Phones: the card and the dock span the screen */
 @media (max-width: 640px) {
   :root {
     --gap: 10px;
     --radius: 14px;
   }
 
-  .title-card {
+  .top {
     top: max(var(--gap), env(safe-area-inset-top));
     width: calc(100vw - 2 * var(--gap));
-    padding: 12px 14px 12px;
+  }
+
+  .title-card {
+    padding: 12px 14px;
+  }
+
+  .settings {
+    padding: 12px 14px;
   }
 
   h1 {
@@ -780,11 +851,6 @@ h2 {
     margin: 7px 0 7px;
   }
 
-  .conn {
-    margin-top: 8px;
-    font-size: 11px;
-  }
-
   .stats dt {
     font-size: 10px;
   }
@@ -802,40 +868,30 @@ h2 {
     padding: 0 8px;
   }
 
-  .roster {
-    gap: 6px;
-    margin-top: 9px;
-  }
-
-  .roster li {
-    width: 22px;
-    height: 22px;
-    font-size: 11px;
-  }
-
   /* Wrap so a row wider than the card (320 px screens) moves its last button down instead of clipping */
   .controls {
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 5px;
     margin-top: 10px;
   }
 
-  .controls + .controls {
-    margin-top: 6px;
-  }
-
-  .ctl-label {
-    display: none;
+  .settings-row .ctl-label {
+    min-width: 46px;
   }
 
   .segmented button {
     min-width: 34px;
     height: 32px;
+    padding: 0 5px;
   }
 
   .btn {
     height: 36px;
-    padding: 0 12px;
+  }
+
+  .actions .btn {
+    padding: 0 8px;
+    letter-spacing: 0;
   }
 
   .member-label {
@@ -844,56 +900,25 @@ h2 {
 
   .dock {
     bottom: max(var(--gap), env(safe-area-inset-bottom));
-    flex-direction: column-reverse;
-    align-items: stretch;
     gap: 8px;
   }
 
   .feed {
+    flex: 1;
     width: auto;
+    min-width: 0;
     padding: 8px 10px 9px 14px;
     font-size: 12.5px;
   }
 
-  /* Collapsed: the latest line and the two toggles share one row */
+  /* Room for a line of two rows, so neither the dock nor the legend above it moves with the text */
   .feed.collapsed {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding-bottom: 8px;
+    min-height: 56px;
   }
 
-  .feed.collapsed h2 {
-    display: none;
-  }
-
-  .feed.collapsed .panel-head {
-    order: 2;
-  }
-
-  .feed.collapsed .feed-list {
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  /* The one visible line may take two rows, so its end (a vote count) is not cut */
-  .feed.collapsed .feed-list li {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    white-space: normal;
-  }
-
-  .feed-list li:nth-child(n + 5) {
-    display: none;
-  }
-
-  .legend-toggle {
-    display: grid;
+  .corner-btn {
+    height: 56px;
+    padding: 0 12px;
   }
 
   .chip-btn {
@@ -905,13 +930,9 @@ h2 {
   }
 
   .legend {
-    display: none;
+    width: calc(100vw - 2 * var(--gap));
     padding: 10px 14px;
     font-size: 12px;
-  }
-
-  .legend.open {
-    display: block;
   }
 
   .legend h2 {
@@ -934,10 +955,6 @@ h2 {
   * {
     transition: none !important;
   }
-}
-
-.roster:empty {
-  display: none;
 }
 
 /* Phones: name tags shrink to the numbered badge so they don't cover the small scene. */

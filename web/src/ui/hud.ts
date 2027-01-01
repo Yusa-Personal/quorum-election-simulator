@@ -1,5 +1,4 @@
 import { onLangChange, t, type MessageKey, type MessageParams } from "../i18n/index";
-import type { Role } from "../sim/events";
 import { ClusterState } from "../sim/state";
 
 export interface HudActions {
@@ -47,8 +46,6 @@ export interface HudView {
   /** The stat cells for a state; their ids, order and labels never change. */
   stats(state: ClusterState): HudStat[];
   legend: readonly HudLegendEntry[];
-  /** How a live member with this role shows in the roster. */
-  pose(role: Role): { pose: "leader" | "candidate" | "follower"; labelKey: MessageKey };
   scenarios: {
     splitVote:
       | { offered: true; key: MessageKey; titleKey: MessageKey; canRun(state: ClusterState): boolean }
@@ -61,7 +58,6 @@ type Tone = "info" | "vote" | "good" | "bad";
 const MEMBER_CHOICES = [3, 5, 7];
 const SCALE_CHOICES = [1, 2, 3, 5, 10, 20];
 const FEED_LIMIT = 6;
-const PHONE = "(max-width: 640px)";
 
 const svg = (body: string, attrs = "") => `<svg viewBox="0 0 24 24" aria-hidden="true" ${attrs}>${body}</svg>`;
 const crown = svg(`<path d="M4 17.5h16l1.2-9-4.9 3.6L12 5.5l-4.3 6.6-4.9-3.6z"/><rect x="4" y="18.8" width="16" height="1.7" rx=".85"/>`);
@@ -83,6 +79,10 @@ const dot = svg(`<circle cx="12" cy="12" r="5"/>`);
 const hollow = svg(`<circle cx="12" cy="12" r="5" fill="none" stroke-width="1.6"/>`);
 const pulse = svg(`<circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="1.3" opacity=".6"/>`);
 const chevron = svg(`<path d="M6.5 9.5l5.5 5.5 5.5-5.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`);
+
+const sliders = svg(
+  `<path d="M4 7.5h7M17 7.5h3M4 16.5h3M13 16.5h7" stroke-width="1.8" stroke-linecap="round"/><circle cx="14" cy="7.5" r="2.6" fill="none" stroke-width="1.8"/><circle cx="10" cy="16.5" r="2.6" fill="none" stroke-width="1.8"/>`,
+);
 
 /** The class suffix and the drawing of each legend icon. */
 const LEGEND_ICONS = {
@@ -117,7 +117,13 @@ function showBound(texts: readonly BoundText[]) {
   }
 }
 
-/** The HTML overlay: cluster stats, member roster, controls, legend and an event feed. */
+/** A panel that opens on demand over the scene, and the button that opens and closes it. */
+interface Popover {
+  panel: HTMLElement;
+  toggle: HTMLButtonElement;
+}
+
+/** The HTML overlay: cluster stats, the main controls, an event feed, and settings and legend on demand. */
 export class Hud {
   private view!: HudView; // Set by setView, which the constructor calls
   private readonly subtitle: HTMLElement;
@@ -125,21 +131,21 @@ export class Hud {
   /** The value cells, in the order of the view's stats. */
   private statCells: HTMLElement[] = [];
   private readonly legendColumns: Record<HudLegendEntry["column"], HTMLElement>;
-  private readonly conn: HTMLElement;
-  private readonly roster: HTMLElement;
+  /** The connection dots, on the settings button and on the status line. */
+  private readonly connDots: readonly Element[];
   private readonly feedCard: HTMLElement;
   private readonly feed: HTMLElement;
-  private readonly legend: HTMLElement;
+  private readonly legend: Popover;
+  private readonly settings: Popover;
+  /** The effective clock factor on the settings button. */
+  private readonly speed: HTMLElement;
   private readonly sizeButtons: HTMLButtonElement[] = [];
   private readonly killLeaderBtn: HTMLButtonElement;
   private readonly scaleButtons: HTMLButtonElement[] = [];
   private readonly pauseBtn: HTMLButtonElement;
   private readonly autoSlowBtn: HTMLButtonElement;
   private readonly splitVoteBtn: HTMLButtonElement;
-  /** The row of controls that ends with the split-vote button, in a view that offers it. */
-  private readonly splitVoteRow: HTMLElement;
   private readonly feedToggle: HTMLButtonElement;
-  private readonly legendToggle: HTMLButtonElement;
   private readonly tip: HTMLElement;
   private readonly sourceText: HTMLElement;
   private readonly sourceLabelKey: MessageKey;
@@ -162,6 +168,7 @@ export class Hud {
    */
   constructor(root: HTMLElement, sourceLabelKey: MessageKey, view: HudView, actions: HudActions) {
     root.innerHTML = `
+      <div class="top">
       <section class="panel title-card">
         <header class="masthead">
           <h1>Quorum<span>Kitties</span></h1>
@@ -169,41 +176,43 @@ export class Hud {
         </header><button type="button" class="chip-btn lang-toggle" data-action="lang" aria-label="${t("hud.lang.label")}" title="${t("hud.lang.label")}">${t("hud.lang")}</button>
         <div class="rule" aria-hidden="true"><i></i></div>
         <dl class="stats"></dl>
-        <ul class="roster" data-k="roster" aria-label="${t("hud.roster.label")}"></ul>
-        <div class="controls">
+        <div class="controls actions">
+          <button type="button" class="btn" data-action="pause" aria-pressed="false">${t("hud.pause")}</button>
+          <button type="button" class="btn btn-primary" data-action="kill-leader"></button>
+          <button type="button" class="btn" data-action="split-vote" title=""></button>
+          <button type="button" class="btn settings-toggle" data-action="settings" aria-expanded="false" aria-controls="hud-settings"><i class="conn-dot"></i><span data-k="speed">—</span>${sliders}</button>
+        </div>
+      </section>
+      <section class="panel popover settings" id="hud-settings">
+        <h2>${t("hud.settings.title")}</h2>
+        <div class="settings-row">
           <span class="ctl-label" aria-hidden="true">${t("hud.members.label")}</span>
           <div class="segmented" role="group" aria-label="${t("hud.members.group")}">
             ${MEMBER_CHOICES.map((n) => `<button type="button" data-n="${n}" aria-label="${t("hud.members.choice", { n })}">${n}</button>`).join("")}
           </div>
-          <span class="spacer"></span>
           <button type="button" class="btn" data-action="restart">${t("hud.restart")}</button>
-          <button type="button" class="btn btn-primary" data-action="kill-leader"></button>
         </div>
-        <div class="controls">
+        <div class="settings-row">
           <span class="ctl-label" aria-hidden="true">${t("hud.speed.label")}</span>
           <div class="segmented" role="group" aria-label="${t("hud.speed.group")}">
             ${SCALE_CHOICES.map((n) => `<button type="button" data-scale="${n}">${n}×</button>`).join("")}
           </div>
-          <span class="spacer"></span>
-          <button type="button" class="btn" data-action="pause" aria-pressed="false">${t("hud.pause")}</button>
         </div>
-        <div class="controls">
-          <button type="button" class="btn" data-action="auto-slow" aria-pressed="true">${t("hud.autoSlow")}</button>
-          <span class="spacer"></span>
-          <button type="button" class="btn" data-action="split-vote" title=""></button>
-        </div>
-        <p class="conn" data-k="conn"><i></i><span data-k="source"></span></p>
+        <button type="button" class="settings-row switch" role="switch" data-action="auto-slow" aria-checked="true"><span>${t("hud.autoSlow")}</span><i aria-hidden="true"></i></button>
+        <p class="conn"><i class="conn-dot"></i><span data-k="source"></span></p>
       </section>
+      </div>
       <div class="dock">
-        <section class="panel feed" data-k="feed-card" aria-label="${t("hud.feed.label")}">
+        <section class="panel feed collapsed" data-k="feed-card" aria-label="${t("hud.feed.label")}">
           <header class="panel-head">
             <h2>${t("hud.feed.title")}</h2>
-            <button type="button" class="chip-btn legend-toggle" data-action="legend" aria-expanded="false" aria-controls="hud-legend">${t("hud.legend.toggle")}</button>
-            <button type="button" class="chip-btn icon feed-toggle" data-action="feed" aria-expanded="true" aria-controls="hud-feed" aria-label="${t("hud.feed.toggle")}">${chevron}</button>
+            <button type="button" class="chip-btn icon feed-toggle" data-action="feed" aria-expanded="false" aria-controls="hud-feed" aria-label="${t("hud.feed.toggle")}">${chevron}</button>
           </header>
-          <ul class="feed-list" id="hud-feed" data-k="feed" aria-live="polite"></ul>
+          <ul class="feed-list" id="hud-feed" data-k="feed" aria-live="polite" data-empty="${t("hud.feed.empty")}"></ul>
         </section>
-        <section class="panel legend" id="hud-legend" data-k="legend" aria-label="${t("hud.legend.label")}">
+        <div class="legend-corner">
+        <button type="button" class="corner-btn" data-action="legend" aria-expanded="false" aria-controls="hud-legend">${t("hud.legend.toggle")}</button>
+        <section class="panel popover legend" id="hud-legend" data-k="legend" aria-label="${t("hud.legend.label")}">
           <h2>${t("hud.legend.title")}</h2>
           <div class="legend-cols">
             <ul></ul>
@@ -211,6 +220,7 @@ export class Hud {
           </div>
           <p class="tip"></p>
         </section>
+        </div>
       </div>
     `;
     const q = (k: string) => root.querySelector<HTMLElement>(`[data-k="${k}"]`)!;
@@ -218,11 +228,10 @@ export class Hud {
     this.stats = root.querySelector(".stats")!;
     const [members, messages] = root.querySelectorAll<HTMLElement>(".legend-cols ul");
     this.legendColumns = { members, messages };
-    this.conn = q("conn");
-    this.roster = q("roster");
+    this.speed = q("speed");
+    this.connDots = [...root.querySelectorAll(".conn-dot")];
     this.feedCard = q("feed-card");
     this.feed = q("feed");
-    this.legend = q("legend");
     this.tip = root.querySelector(".tip")!;
     this.sourceText = q("source");
     this.sourceLabelKey = sourceLabelKey;
@@ -246,15 +255,14 @@ export class Hud {
     this.autoSlowBtn = root.querySelector('[data-action="auto-slow"]')!;
     this.autoSlowBtn.addEventListener("click", () => actions.setAutoSlow(!this.autoSlow));
     this.splitVoteBtn = root.querySelector('[data-action="split-vote"]')!;
-    this.splitVoteRow = this.splitVoteBtn.parentElement!;
     this.splitVoteBtn.addEventListener("click", () => actions.splitVote());
 
-    // The feed starts collapsed to its latest line on phones; the legend is a pop-up there.
+    // The feed starts collapsed to its latest line.
     this.feedToggle = root.querySelector('[data-action="feed"]')!;
-    this.legendToggle = root.querySelector('[data-action="legend"]')!;
-    this.setFeedOpen(!window.matchMedia(PHONE).matches);
     this.feedToggle.addEventListener("click", () => this.setFeedOpen(this.feedCard.classList.contains("collapsed")));
-    this.legendToggle.addEventListener("click", () => this.setLegendOpen(!this.legend.classList.contains("open")));
+    this.settings = { panel: root.querySelector(".settings")!, toggle: root.querySelector('[data-action="settings"]')! };
+    this.legend = { panel: q("legend"), toggle: root.querySelector('[data-action="legend"]')! };
+    this.bindPopovers([this.settings, this.legend]);
 
     root.querySelector('[data-action="lang"]')!.addEventListener("click", () => actions.toggleLang());
     this.bindTexts(root);
@@ -295,7 +303,7 @@ export class Hud {
 
     const splitVote = view.scenarios.splitVote;
     if (splitVote.offered) {
-      if (!this.splitVoteBtn.isConnected) this.splitVoteRow.append(this.splitVoteBtn);
+      if (!this.splitVoteBtn.isConnected) this.settings.toggle.before(this.splitVoteBtn);
       this.viewTexts.push([this.splitVoteBtn, null, () => t(splitVote.key)], [this.splitVoteBtn, "title", () => t(splitVote.titleKey)]);
     } else {
       this.splitVoteBtn.remove();
@@ -319,7 +327,6 @@ export class Hud {
     text(lang, "hud.lang");
     attr(lang, "aria-label", "hud.lang.label");
     attr(lang, "title", "hud.lang.label");
-    attr(this.roster, "aria-label", "hud.roster.label");
     const [membersLabel, speedLabel] = all(".ctl-label");
     const [membersGroup, speedGroup] = all(".segmented");
     text(membersLabel, "hud.members.label");
@@ -328,12 +335,15 @@ export class Hud {
     text(one('[data-action="restart"]'), "hud.restart");
     text(speedLabel, "hud.speed.label");
     attr(speedGroup, "aria-label", "hud.speed.group");
-    text(this.autoSlowBtn, "hud.autoSlow");
+    text(this.autoSlowBtn.firstElementChild!, "hud.autoSlow");
+    attr(this.settings.panel, "aria-label", "hud.settings.title");
+    text(one(".settings h2"), "hud.settings.title");
     attr(this.feedCard, "aria-label", "hud.feed.label");
     text(one(".feed h2"), "hud.feed.title");
-    text(this.legendToggle, "hud.legend.toggle");
+    attr(this.feed, "data-empty", "hud.feed.empty");
     attr(this.feedToggle, "aria-label", "hud.feed.toggle");
-    attr(this.legend, "aria-label", "hud.legend.label");
+    text(this.legend.toggle, "hud.legend.toggle");
+    attr(this.legend.panel, "aria-label", "hud.legend.label");
     text(one(".legend h2"), "hud.legend.title");
   }
 
@@ -343,7 +353,6 @@ export class Hud {
     showBound(this.viewTexts);
     if (this.clock) this.setClock(...this.clock);
     else this.showSource();
-    if (this.connected !== null) this.setConnected(this.connected);
     this.lastKey = "";
     if (this.lastState) this.update(this.lastState);
   }
@@ -353,9 +362,35 @@ export class Hud {
     this.feedToggle.setAttribute("aria-expanded", String(open));
   }
 
-  private setLegendOpen(open: boolean) {
-    this.legend.classList.toggle("open", open);
-    this.legendToggle.setAttribute("aria-expanded", String(open));
+  /**
+   * Makes each popover open and close with its button, and close on a press outside it or on
+   * Escape. At most one is open, so they never cover each other on a small screen.
+   */
+  private bindPopovers(popovers: readonly Popover[]) {
+    const isOpen = ({ panel }: Popover) => panel.classList.contains("open");
+    const setOpen = ({ panel, toggle }: Popover, open: boolean) => {
+      panel.classList.toggle("open", open);
+      toggle.setAttribute("aria-expanded", String(open));
+    };
+    for (const p of popovers) {
+      p.toggle.addEventListener("click", () => {
+        const open = !isOpen(p);
+        for (const other of popovers) setOpen(other, other === p && open);
+      });
+    }
+    document.addEventListener("pointerdown", (ev) => {
+      const target = ev.target as Node;
+      // The button closes its own popover on click; closing it here too would open it again.
+      for (const p of popovers) if (isOpen(p) && !p.panel.contains(target) && !p.toggle.contains(target)) setOpen(p, false);
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape") return;
+      for (const p of popovers.filter(isOpen)) {
+        // The focus must not stay on a control that is about to be hidden.
+        if (p.panel.contains(document.activeElement)) p.toggle.focus();
+        setOpen(p, false);
+      }
+    });
   }
 
   /** Shows the state of a clock event. The presets mark the chosen factor, not the effective one. */
@@ -365,27 +400,29 @@ export class Hud {
     this.autoSlow = autoSlow;
     this.pauseBtn.textContent = paused ? t("hud.resume") : t("hud.pause");
     this.pauseBtn.setAttribute("aria-pressed", String(paused));
-    this.autoSlowBtn.setAttribute("aria-pressed", String(autoSlow));
+    this.autoSlowBtn.setAttribute("aria-checked", String(autoSlow));
     this.scaleButtons.forEach((b) => b.classList.toggle("active", Number(b.dataset.scale) === timeScale));
     this.showSource();
   }
 
-  /** The status line: the source, the protocol and, once a clock event came, the clock. */
+  /**
+   * The settings button shows the effective factor, which an election may slow further than the
+   * chosen one. The status line names the source, the protocol and, once known, the connection.
+   */
   private showSource() {
-    let text = `${t(this.sourceLabelKey)} · ${this.view.name}`;
-    if (this.clock) {
-      const [paused, timeScale, factor] = this.clock;
-      if (paused) text += ` · ${t("hud.status.paused")}`;
-      text += ` · ${t("hud.status.speed", { x: formatFactor(timeScale) })}`;
-      if (factor !== timeScale) text += t("hud.status.election", { x: formatFactor(factor) });
-    }
-    this.sourceText.textContent = text;
+    const conn = this.connected === null ? null : t(this.connected ? "hud.conn.online" : "hud.conn.offline");
+    const speed = this.clock ? `${formatFactor(this.clock[2])}×` : "—";
+    this.speed.textContent = speed;
+    const label = [t("hud.settings.title"), speed, conn].filter(Boolean).join(" · ");
+    this.settings.toggle.setAttribute("aria-label", label);
+    this.settings.toggle.title = label;
+    this.sourceText.textContent = [t(this.sourceLabelKey), this.view.name, conn].filter(Boolean).join(" · ");
   }
 
   setConnected(connected: boolean) {
     this.connected = connected;
-    this.conn.classList.toggle("offline", !connected);
-    this.conn.title = connected ? t("hud.conn.online") : t("hud.conn.offline");
+    for (const dot of this.connDots) dot.classList.toggle("offline", !connected);
+    this.showSource();
   }
 
   update(state: ClusterState) {
@@ -394,25 +431,14 @@ export class Hud {
     const splitVote = this.view.scenarios.splitVote;
     this.splitVoteBtn.disabled = !(splitVote.offered && splitVote.canRun(state));
     const leader = state.leader;
-    const shown = state.members.map((m) => {
-      const { pose, labelKey } = this.view.pose(m.role);
-      return m.alive ? { kind: pose, labelKey } : { kind: "down", labelKey: "role.down" as const };
-    });
     const stats = this.view.stats(state);
-    const key = `${JSON.stringify(stats)}|${leader?.id}|${JSON.stringify(shown)}`;
+    const key = `${JSON.stringify(stats)}|${leader?.id}|${state.size}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
 
     this.showStats(stats);
     this.killLeaderBtn.disabled = !leader;
     this.sizeButtons.forEach((b) => b.classList.toggle("active", Number(b.dataset.n) === state.size));
-
-    this.roster.innerHTML = shown
-      .map(({ kind, labelKey }, id) => {
-        const role = t(labelKey);
-        return `<li class="${kind}" title="${t("member.name", { id })} · ${role}"><b>${id}</b><span>${role}</span></li>`;
-      })
-      .join("");
   }
 
   private showStats(stats: HudStat[]) {
