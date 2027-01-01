@@ -28,7 +28,8 @@ Scope:
     for protocols with durable state such as Raft. Passing an empty or nil
     `state` constructs a fresh initial node; passing malformed non-empty bytes
     returns a clear error rather than panicking.
-- `internal/core/raft` (`output.go`, `node.go`, `protocol.go`, `node_test.go`):
+- `internal/core/raft` (`output.go`, `node.go`, `protocol.go`, and new cases in
+  `internal/core/raft/node_test.go`):
   - Define Raft's durable state (`term` and `votedFor`) and serialize it
     deterministically to opaque `[]byte` (JSON with fixed fields `term` and
     `votedFor`, keeping the opaque `[]byte` boundary forward-compatible with
@@ -77,7 +78,7 @@ Scope:
   - Handle `protocol.Persist` in `runner.apply` synchronously in output order
     before any following `Send`: store a defensive copy of `o.State` on the
     member (`m.persisted`) and record `Record{Kind: Persisted, State: copy}`.
-  - Update `testdata/raft_3_members.golden` for the new `Persisted` records;
+  - Update `internal/engine/testdata/raft_3_members.golden` for the new `Persisted` records;
     `testdata/bully_3_members.golden` must remain unchanged.
   - Add `Revive{AtMs int64, Member int}` and `Config.Revives []Revive`, with
     `Config.validate()` rejecting `AtMs < 0` or `Member < 0 || Member >= Members`.

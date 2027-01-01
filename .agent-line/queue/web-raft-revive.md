@@ -41,6 +41,11 @@ Scope:
   - Update existing `FRESH_REVIVE` assertions to test `REVIVE_MODE` and
     `reviveMode` across Raft, Bully, and neutral views, and add coverage for
     Raft's `revived` feed line in both languages.
+- `scripts/web-member-revive.test.mjs` (added by `web-member-revive`):
+  - It imports `FRESH_REVIVE` from both views and expects that Raft revives
+    nobody, writes no `revived` line and keeps the plain tip. Update only those
+    expectations to `REVIVE_MODE` and to Raft's new behaviour. What it checks for
+    Bully, the neutral view and `ClusterState` stays.
 - `web/src/main.ts`, `web/src/scene/mochi.ts`, `web/src/i18n/zh-Hant.ts`,
   `web/src/i18n/en.ts`:
   - Allow clicking, hovering, and showing the pointer cursor on a stopped cat
@@ -85,7 +90,8 @@ Text (may be adjusted in review):
 4. `TestProtocolContractViews` passes and fails when `REVIVE_MODE` in either
    `raft.ts` or `bully.ts` disagrees with the Go protocol definition; the pull
    request shows that negative check once.
-5. Node tests (`scripts/web-protocols.test.mjs`, `scripts/web-i18n.test.mjs`,
+5. Node tests (`scripts/web-protocols.test.mjs`,
+   `scripts/web-member-revive.test.mjs`, `scripts/web-i18n.test.mjs`,
    `scripts/web-import-direction.test.mjs`) cover `REVIVE_MODE` / `reviveMode`
    for Raft, Bully, and neutral views and the Raft `revived` feed line in both
    languages.
