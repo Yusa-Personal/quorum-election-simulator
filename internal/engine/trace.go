@@ -11,6 +11,8 @@ import (
 type RecordKind string
 
 const (
+	Persisted   RecordKind = "persisted"
+	Revived     RecordKind = "revived"
 	MessageSent RecordKind = "message_sent"
 	// TimerSet is a SetTimer output. A periodic timer that arms itself again writes none.
 	TimerSet RecordKind = "timer_set"
@@ -29,6 +31,7 @@ type Record struct {
 	Member int   // The sender for MessageSent
 	Kind   RecordKind
 
+	State   []byte               // Persisted
 	Message protocol.Message     // MessageSent
 	Info    protocol.MessageInfo // MessageSent: the protocol's description of Message
 	Timer   protocol.TimerName   // TimerSet, TimerCancelled
@@ -48,6 +51,8 @@ func (t Trace) Encode() []byte {
 	for _, r := range t {
 		fmt.Fprintf(&b, "%d %d %s", r.AtMs, r.Member, r.Kind)
 		switch r.Kind {
+		case Persisted:
+			fmt.Fprintf(&b, " state=%q", string(r.State))
 		case MessageSent:
 			fmt.Fprintf(&b, " from=%d to=%d type=%q kind=%q term=%d granted=%t latency=%d",
 				r.Message.From, r.Message.To, r.Message.Type, r.Info.Kind, r.Info.Term, r.Info.Granted, r.DurationMs)

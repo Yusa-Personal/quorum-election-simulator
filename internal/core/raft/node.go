@@ -1,5 +1,20 @@
 package raft
 
+import "encoding/json"
+
+type durableState struct {
+	Term     int `json:"term"`
+	VotedFor int `json:"votedFor"`
+}
+
+func (n *Node) persist() Persist {
+	data, err := json.Marshal(durableState{n.term, n.votedFor})
+	if err != nil {
+		panic(err)
+	}
+	return Persist{State: data}
+}
+
 const noVote = -1
 
 // Node holds one member's Raft state and is the only place its rules are applied.
@@ -71,7 +86,7 @@ func (n *Node) OnElectionTimeout() []Output {
 	n.votes = map[int]bool{n.id: true}
 
 	out := []Output{
-		StartedElection{Term: n.term, Failures: n.electionFailures},
+		n.persist(), StartedElection{Term: n.term, Failures: n.electionFailures},
 		ResetElectionTimer{},
 	}
 	args := RequestVoteArgs{Term: n.term, CandidateID: n.id}
@@ -104,6 +119,17 @@ func (n *Node) OnQuorumCheck() []Output {
 }
 
 func (n *Node) OnMessage(msg Message) []Output {
+	// Snapshot once per transition so stepping down and granting a vote
+	// in the same request produce a single durable write.
+	term, vote := n.term, n.votedFor
+	outs := n.dispatch(msg)
+	if term != n.term || vote != n.votedFor {
+		return append([]Output{n.persist()}, outs...)
+	}
+	return outs
+}
+
+func (n *Node) dispatch(msg Message) []Output {
 	if n.halted {
 		return nil
 	}

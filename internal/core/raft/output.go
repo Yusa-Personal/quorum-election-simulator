@@ -3,6 +3,12 @@ package raft
 // Output is a decision made by a Node. The runtime executes outputs in order.
 type Output interface{ isOutput() }
 
+// Persist requires the runtime to durably record State before executing any
+// subsequent output in this slice, in particular a Send.
+type Persist struct{ State []byte }
+
+func (Persist) isOutput() {}
+
 // Send delivers Msg to Msg.To.
 type Send struct{ Msg Message }
 

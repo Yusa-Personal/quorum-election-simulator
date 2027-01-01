@@ -355,3 +355,56 @@ func TestUnknownTimerPanics(t *testing.T) {
 	}()
 	_, _ = Run(Config{Protocol: proto, Members: 1})
 }
+
+func TestRevivalLifecycle(t *testing.T) {
+	starts := 0
+	p := stubProtocol(func(id int) *stub {
+		return &stub{start: func() []protocol.Output { starts++; return []protocol.Output{set("tick")} }}
+	}, fixed("tick", 10))
+	cfg := Config{Members: 1, Protocol: p, EndMs: 12, Stops: []Stop{{0, 0}}, Revives: []Revive{{0, 0}, {1, 0}}}
+	if tr := mustRun(t, cfg); len(tr) != 1 || starts != 0 {
+		t.Fatal(tr)
+	}
+	p.FreshRevive = true
+	if tr := mustRun(t, cfg); starts != 1 || tr[0].Kind != Stopped || tr[1].Kind != Revived {
+		t.Fatal(tr)
+	}
+	cfg.Stops[0].AtMs = 2
+	cfg.Revives = []Revive{{3, 0}}
+	for _, r := range mustRun(t, cfg) {
+		if r.Kind == Notified {
+			t.Fatalf("stale timer: %+v", r)
+		}
+	}
+	p.RestoreNode = func(int, []int, []byte) (protocol.Node, error) { return nil, fmt.Errorf("bad state") }
+	if _, err := Run(cfg); err == nil {
+		t.Fatal("lost restore error")
+	}
+	for _, v := range []Revive{{-1, 0}, {1, -1}, {1, 1}} {
+		cfg.Revives = []Revive{v}
+		if cfg.validate() == nil {
+			t.Errorf("accepted %+v", v)
+		}
+	}
+}
+
+func TestPersistenceSurvivesHalt(t *testing.T) {
+	state := []byte{7}
+	p := stubProtocol(func(id int) *stub {
+		return &stub{start: outputs(protocol.Persist{State: state}, send(0, 0, "test"), protocol.Halt{})}
+	})
+	restores := 0
+	p.RestoreNode = func(id int, ids []int, data []byte) (protocol.Node, error) {
+		restores++
+		state[0] = 0
+		if data[0] != 7 {
+			t.Fatal("state aliased")
+		}
+		data[0] = 9
+		return &stub{start: outputs(protocol.Halt{})}, nil
+	}
+	tr := mustRun(t, Config{Members: 1, Protocol: p, EndMs: 2, Revives: []Revive{{1, 0}, {2, 0}}})
+	if restores != 2 || tr[0].Kind != Persisted || tr[0].State[0] != 7 || tr[1].Kind != MessageSent || tr[3].Kind != Revived {
+		t.Fatal(tr)
+	}
+}

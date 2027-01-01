@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -176,5 +177,116 @@ func TestLeaderCheckReportsDoubleVoting(t *testing.T) {
 	}}
 	if err := checkOneLeaderPerTerm(mustRun(t, cfg)); err == nil {
 		t.Fatal("no violation reported for members that vote more than once in a term")
+	}
+}
+
+// A candidate votes for itself, even when no peer replies.
+func voteTarget(r Record) (int, bool) {
+	if r.Kind == MessageSent {
+		switch r.Info.Kind {
+		case raft.KindRequestVote:
+			return r.Member, true
+		case raft.KindVoteReply:
+			return r.Message.To, r.Info.Granted
+		}
+	}
+	return 0, false
+}
+
+func checkNoDoubleVotePerTerm(tr Trace) error {
+	seen := map[[2]int]int{}
+	for _, r := range tr {
+		candidate, ok := voteTarget(r)
+		if !ok {
+			continue
+		}
+		key := [2]int{r.Member, r.Info.Term}
+		if prev, exists := seen[key]; exists && prev != candidate {
+			return fmt.Errorf("member %d term %d voted for %d and %d", r.Member, r.Info.Term, prev, candidate)
+		}
+		seen[key] = candidate
+	}
+	return nil
+}
+
+func checkVoteOrdering(tr Trace) error {
+	type vote struct{ Term, VotedFor int }
+	latest := map[int]vote{}
+	for _, r := range tr {
+		if r.Kind == Persisted {
+			var v vote
+			if err := json.Unmarshal(r.State, &v); err != nil {
+				return err
+			}
+			latest[r.Member] = v
+		}
+		if c, ok := voteTarget(r); ok && latest[r.Member] != (vote{r.Info.Term, c}) {
+			return fmt.Errorf("vote without prior persistence at %d by %d", r.AtMs, r.Member)
+		}
+	}
+	return nil
+}
+
+func TestRaftCrashSafety(t *testing.T) {
+	for _, size := range []int{3, 5, 7} {
+		for seed := uint64(0); seed < 1000; seed++ {
+			cfg := raftConfig(size, seed)
+			cfg.EndMs = 10000
+			// Replay the same prefix. Crash a voter while its reply is in flight,
+			// then crash the first elected leader in a separate run.
+			baseline := mustRun(t, cfg)
+			crash := func(r Record) {
+				cfg.Stops = []Stop{{r.AtMs + 1, r.Member}}
+				cfg.Revives = []Revive{{r.AtMs + 501, r.Member}}
+				tr := mustRun(t, cfg)
+				for _, check := range []func(Trace) error{checkOneLeaderPerTerm, checkNoDoubleVotePerTerm, checkVoteOrdering} {
+					if err := check(tr); err != nil {
+						t.Fatalf("size %d seed %d stop %+v: %v", size, seed, cfg.Stops, err)
+					}
+				}
+			}
+			if ls := leaders(baseline); len(ls) > 0 {
+				crash(ls[0])
+			}
+			for _, r := range baseline {
+				if r.Kind == MessageSent && r.Info.Kind == raft.KindVoteReply && r.Info.Granted {
+					crash(r)
+					break
+				}
+			}
+		}
+	}
+}
+
+func TestVoteSurvivesCrashBeforeDelivery(t *testing.T) {
+	// Two candidates reach voter 0 at 10 and 14 ms. The first reply
+	// arrives at 20 ms, after the voter has restarted.
+	for _, forget := range []bool{false, true} {
+		p := raft.Protocol()
+		newNode, restore := p.NewNode, p.RestoreNode
+		p.Timers = append(p.Timers, fixed("delay", 4))
+		p.NewNode = func(id int, ids []int) protocol.Node {
+			if id == 0 {
+				return newNode(id, ids)
+			}
+			request := protocol.Send{Msg: protocol.Message{From: id, To: 0, Type: raft.MsgRequestVote, Payload: raft.RequestVoteArgs{Term: 1, CandidateID: id}}}
+			if id == 1 {
+				return &stub{id: id, start: outputs(request)}
+			}
+			return &stub{id: id, start: outputs(set("delay")), onTimer: func(protocol.TimerName) []protocol.Output { return []protocol.Output{request} }}
+		}
+		if forget {
+			p.RestoreNode = func(id int, ids []int, _ []byte) (protocol.Node, error) { return restore(id, ids, nil) }
+		}
+		tr := mustRun(t, Config{Protocol: p, Members: 3, LatencyMinMs: 10, LatencyMaxMs: 10, EndMs: 25, Stops: []Stop{{11, 0}}, Revives: []Revive{{12, 0}}})
+		var granted []bool
+		for _, r := range tr {
+			if r.Kind == MessageSent && r.Member == 0 && r.Info.Kind == raft.KindVoteReply {
+				granted = append(granted, r.Info.Granted)
+			}
+		}
+		if len(granted) != 2 || !granted[0] || granted[1] != forget || (checkNoDoubleVotePerTerm(tr) != nil) != forget {
+			t.Fatalf("forget=%t: %s", forget, tr.Encode())
+		}
 	}
 }

@@ -3,7 +3,7 @@
 // starts no goroutine and never reads the wall clock.
 //
 // Everything that happens is an event in one queue, ordered by its virtual time and then
-// by the order it was queued: first the stops of the Config, then the start of each
+// by the order it was queued: first stops, then revives, then the start of each
 // member in ascending ID order, then what the nodes' outputs cause. All random values
 // come from one PCG source made from the seed, drawn in the order the events run.
 //
@@ -12,6 +12,7 @@
 package engine
 
 import (
+	"bytes"
 	"container/heap"
 	"errors"
 	"fmt"
@@ -20,8 +21,14 @@ import (
 	"github.com/Anthya1104/quorum-election-cli/internal/protocol"
 )
 
-// Stop crashes a member at a virtual time. The member does not come back.
+// Stop crashes a member at a virtual time.
 type Stop struct {
+	AtMs   int64
+	Member int
+}
+
+// Revive restarts a stopped member when the protocol supports it.
+type Revive struct {
 	AtMs   int64
 	Member int
 }
@@ -37,8 +44,9 @@ type Config struct {
 	LatencyMinMs int64
 	LatencyMaxMs int64
 	// EndMs ends the run. Events due at EndMs still run; later ones do not.
-	EndMs int64
-	Stops []Stop
+	EndMs   int64
+	Stops   []Stop
+	Revives []Revive
 }
 
 func (c Config) validate() error {
@@ -57,6 +65,11 @@ func (c Config) validate() error {
 			return fmt.Errorf("engine: invalid stop of member %d at %d ms", s.Member, s.AtMs)
 		}
 	}
+	for _, v := range c.Revives {
+		if v.AtMs < 0 || v.Member < 0 || v.Member >= c.Members {
+			return fmt.Errorf("engine: invalid revive of member %d at %d ms", v.Member, v.AtMs)
+		}
+	}
 	for _, spec := range c.Protocol.Timers {
 		// A periodic timer without a positive interval would fire forever at one instant.
 		if spec.MinMs < 0 || spec.Periodic && spec.MinMs == 0 {
@@ -70,6 +83,7 @@ type eventKind int
 
 const (
 	eventStop eventKind = iota
+	eventRevive
 	eventStart
 	eventMessage
 	eventTimer
@@ -114,11 +128,13 @@ type timerState struct {
 }
 
 type member struct {
-	id      int
-	node    protocol.Node
-	timers  []timerState // One per timer of the protocol, in its order
-	status  protocol.Status
-	stopped bool
+	id        int
+	node      protocol.Node
+	timers    []timerState // One per timer of the protocol, in its order
+	status    protocol.Status
+	stopped   bool
+	started   bool
+	persisted []byte
 }
 
 type runner struct {
@@ -132,7 +148,7 @@ type runner struct {
 }
 
 // Run runs cfg to its end time, or until nothing is left to happen, and returns what
-// happened. It returns an error only for an invalid cfg. It panics when a node names a
+// happened. It returns an error for an invalid cfg or a RestoreNode failure. It panics when a node names a
 // timer that its protocol does not declare.
 func Run(cfg Config) (Trace, error) {
 	if err := cfg.validate(); err != nil {
@@ -141,6 +157,9 @@ func Run(cfg Config) (Trace, error) {
 	r := &runner{cfg: cfg, rng: rand.New(rand.NewPCG(cfg.Seed, 0))}
 	for _, s := range cfg.Stops {
 		r.push(event{at: s.AtMs, kind: eventStop, member: s.Member})
+	}
+	for _, v := range cfg.Revives {
+		r.push(event{at: v.AtMs, kind: eventRevive, member: v.Member})
 	}
 	for id := 0; id < cfg.Members; id++ {
 		ids := make([]int, cfg.Members)
@@ -163,7 +182,9 @@ func Run(cfg Config) (Trace, error) {
 			break
 		}
 		r.now = e.at
-		r.handle(e)
+		if err := r.handle(e); err != nil {
+			return nil, err
+		}
 	}
 	return r.trace, nil
 }
@@ -188,26 +209,62 @@ func (r *runner) record(m *member, rec Record) {
 	r.trace = append(r.trace, rec)
 }
 
-func (r *runner) handle(e event) {
+func (r *runner) revive(m *member) error {
+	p := r.cfg.Protocol
+	if !m.stopped || (p.RestoreNode == nil && !p.FreshRevive) {
+		return nil
+	}
+	ids := make([]int, len(r.members))
+	for i := range ids {
+		ids[i] = i
+	}
+	if p.RestoreNode != nil {
+		node, err := p.RestoreNode(m.id, ids, bytes.Clone(m.persisted))
+		if err != nil {
+			return fmt.Errorf("engine: restore member %d: %w", m.id, err)
+		}
+		m.node = node
+	} else {
+		m.node = p.NewNode(m.id, ids)
+	}
+	m.stopped, m.started = false, true
+	for i := range m.timers {
+		m.timers[i].armed = false
+		m.timers[i].set++
+	}
+	r.record(m, Record{Kind: Revived})
+	r.updateStatus(m)
+	r.apply(m, m.node.Start())
+	return nil
+}
+
+func (r *runner) handle(e event) error {
 	// A message to a member that does not exist is lost.
 	if e.member < 0 || e.member >= len(r.members) {
-		return
+		return nil
 	}
 	m := r.members[e.member]
+	if e.kind == eventRevive {
+		return r.revive(m)
+	}
 	if m.stopped {
-		return
+		return nil
 	}
 	switch e.kind {
 	case eventStop:
 		r.stop(m)
 	case eventStart:
+		if m.started {
+			return nil
+		}
+		m.started = true
 		r.apply(m, m.node.Start())
 	case eventMessage:
 		r.apply(m, m.node.OnMessage(e.msg))
 	case eventTimer:
 		t := &m.timers[e.timer]
 		if !t.armed || t.set != e.set {
-			return
+			return nil
 		}
 		spec := r.cfg.Protocol.Timers[e.timer]
 		if spec.Periodic {
@@ -217,6 +274,7 @@ func (r *runner) handle(e event) {
 		}
 		r.apply(m, m.node.OnTimer(spec.Name))
 	}
+	return nil
 }
 
 func (r *runner) stop(m *member) {
@@ -251,6 +309,9 @@ func (r *runner) apply(m *member, outs []protocol.Output) {
 			break
 		}
 		switch o := out.(type) {
+		case protocol.Persist:
+			m.persisted = bytes.Clone(o.State)
+			r.record(m, Record{Kind: Persisted, State: bytes.Clone(o.State)})
 		case protocol.Send:
 			r.send(m, o.Msg)
 		case protocol.SetTimer:
@@ -269,6 +330,9 @@ func (r *runner) apply(m *member, outs []protocol.Output) {
 			r.stop(m)
 		}
 	}
+	r.updateStatus(m)
+}
+func (r *runner) updateStatus(m *member) {
 	if s := m.node.Status(); s != m.status {
 		m.status = s
 		r.record(m, Record{Kind: StatusChanged, Status: s})
