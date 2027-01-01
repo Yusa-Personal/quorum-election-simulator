@@ -63,6 +63,10 @@ Scope:
     that Raft revives safely with persisted state, and keep a test verifying
     that a protocol with `FreshRevive == false && RestoreNode == nil` still
     refuses revive.
+  - Update `internal/core/revive_test.go`: in `TestReviveRefused`, the case
+    "FreshRevive is false" runs Raft and expects a refusal. Run that case on a
+    stand-in protocol with neither `FreshRevive` nor `RestoreNode`. Every other
+    case and test in that file stays, `TestFreshReviveByProtocol` included.
 
 ## Acceptance criteria
 
@@ -96,8 +100,9 @@ Scope:
    while paused) and verifies refusal on a stand-in protocol with neither
    `FreshRevive` nor `RestoreNode`.
 9. Bully revival and all existing tests (including `TestProtocolContractViews`)
-   pass unmodified apart from the updated Raft expectation in `session_test.go`
-   and new test additions.
+   pass unmodified apart from the updated Raft expectations in
+   `internal/sim/session_test.go` and `internal/core/revive_test.go` and new
+   test additions.
 10. The full check of `docs/night-runner.md` section 4.1 passes. The pull
     request shows the result of the core and sim tests under `-race -count=10`.
 
