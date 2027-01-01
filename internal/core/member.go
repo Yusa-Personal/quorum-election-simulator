@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math/rand"
@@ -90,6 +91,29 @@ func checkTimerSpecs(specs []protocol.TimerSpec) {
 	}
 }
 
+// durableSlot holds the last state one member persisted. It belongs to the Quorum and
+// outlives the Member that writes it, so a revived member starts from it. Its mutex is a
+// leaf lock: nothing else is locked or called while it is held, so Member may use the slot
+// under Member.mu, and Quorum under Quorum.mu.
+type durableSlot struct {
+	mu    sync.Mutex
+	state []byte
+}
+
+// save replaces the state with a copy of state.
+func (s *durableSlot) save(state []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state = bytes.Clone(state)
+}
+
+// load returns a copy of the state, nil when nothing was saved.
+func (s *durableSlot) load() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return bytes.Clone(s.state)
+}
+
 // Member runs one protocol.Node: it turns inbox messages and timer ticks into node events
 // and executes the outputs the node returns.
 type Member struct {
@@ -98,6 +122,8 @@ type Member struct {
 
 	mu   sync.Mutex // Guards node; held while an event is handled
 	node protocol.Node
+
+	durable *durableSlot // Where Persist outputs are recorded
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -127,11 +153,13 @@ func NewMember(ctx context.Context, id int, timer Timer, networker Networker, no
 }
 
 func newMember(ctx context.Context, id int, timer Timer, networker Networker, notifier QuorumEventNotifier, observer Observer, initialPeers []int, inbox chan protocol.Message, wg *sync.WaitGroup) *Member {
-	return newProtocolMember(ctx, defaultProtocol(), id, timer, networker, notifier, observer, initialPeers, inbox, wg)
+	proto := defaultProtocol()
+	return newProtocolMember(ctx, proto, proto.NewNode(id, initialPeers), &durableSlot{}, id, timer, networker, notifier, observer, inbox, wg)
 }
 
-// newProtocolMember creates a member that runs a node of proto.
-func newProtocolMember(ctx context.Context, proto *protocol.Protocol, id int, timer Timer, networker Networker, notifier QuorumEventNotifier, observer Observer, initialPeers []int, inbox chan protocol.Message, wg *sync.WaitGroup) *Member {
+// newProtocolMember creates a member that runs node, a node of proto, and records what the
+// node persists in durable.
+func newProtocolMember(ctx context.Context, proto *protocol.Protocol, node protocol.Node, durable *durableSlot, id int, timer Timer, networker Networker, notifier QuorumEventNotifier, observer Observer, inbox chan protocol.Message, wg *sync.WaitGroup) *Member {
 	memberCtx, cancel := context.WithCancel(ctx)
 	if observer == nil {
 		observer = noOpObserver{}
@@ -140,7 +168,8 @@ func newProtocolMember(ctx context.Context, proto *protocol.Protocol, id int, ti
 	return &Member{
 		ID:        id,
 		Inbox:     inbox, // Use injected inbox
-		node:      proto.NewNode(id, initialPeers),
+		node:      node,
+		durable:   durable,
 		ctx:       memberCtx,
 		cancel:    cancel,
 		timer:     timer,
@@ -308,6 +337,10 @@ func (m *Member) handleLocked(event func() []protocol.Output) {
 func (m *Member) apply(outputs []protocol.Output) {
 	for _, out := range outputs {
 		switch o := out.(type) {
+		case protocol.Persist:
+			// Recorded before the next output runs, so no message can report a term or a
+			// vote that a revived member would not remember.
+			m.durable.save(o.State)
 		case protocol.Send:
 			m.networker.SendTo(o.Msg, o.Msg.To)
 		case protocol.SetTimer:

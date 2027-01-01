@@ -125,9 +125,14 @@ type Quorum struct {
 	protocol   string                       // Name of Options.Protocol; empty when it was nil
 	scenarios  map[string]protocol.Scenario // The protocol's scenarios; never written
 	internalWg sync.WaitGroup
-	// newMember creates a member with a fresh node on the inbox of member id.
-	newMember   func(id int) *Member
-	freshRevive bool // The protocol's FreshRevive
+	// durable holds each member's persisted state across stops and revives. The map is never
+	// written after construction; each slot has its own lock.
+	durable map[int]*durableSlot
+	// newMember creates a member that runs node on the inbox of member id.
+	newMember func(id int, node protocol.Node) *Member
+	// reviveNode creates the node a stopped member id comes back with; nil means that the
+	// protocol does not allow a revive.
+	reviveNode func(id int) (protocol.Node, error)
 
 	quorumEndedOnce sync.Once
 }
@@ -177,7 +182,7 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 		protocol:        chosen,
 		scenarios:       proto.Scenarios,
 		internalWg:      sync.WaitGroup{},
-		freshRevive:     proto.FreshRevive,
+		durable:         make(map[int]*durableSlot, n),
 		quorumEndedOnce: sync.Once{},
 	}
 
@@ -196,12 +201,23 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 		allMemberIDs = append(allMemberIDs, i)
 	}
 
-	q.newMember = func(id int) *Member {
+	q.newMember = func(id int, node protocol.Node) *Member {
 		// Pass the pre-allocated inbox to the member
-		return newProtocolMember(childCtx, proto, id, timer, networker, notifier, observer, allMemberIDs, inboxes[id], &q.internalWg)
+		return newProtocolMember(childCtx, proto, node, q.durable[id], id, timer, networker, notifier, observer, inboxes[id], &q.internalWg)
 	}
 	for i := 0; i < n; i++ {
-		q.members[i] = q.newMember(i)
+		q.durable[i] = &durableSlot{}
+		q.members[i] = q.newMember(i, proto.NewNode(i, allMemberIDs))
+	}
+	switch {
+	case proto.RestoreNode != nil:
+		q.reviveNode = func(id int) (protocol.Node, error) {
+			return proto.RestoreNode(id, allMemberIDs, q.durable[id].load())
+		}
+	case proto.FreshRevive:
+		q.reviveNode = func(id int) (protocol.Node, error) {
+			return proto.NewNode(id, allMemberIDs), nil
+		}
 	}
 	return q
 }
@@ -244,22 +260,31 @@ func (q *Quorum) KillMember(id int) {
 	}
 }
 
-// ReviveMember starts the stopped member id again with a fresh node, which receives none
-// of the messages that reached its inbox while it was stopped. It returns false, having
-// changed nothing, when the protocol does not allow it (FreshRevive), id is unknown, the
-// member is alive, Start has not run, or no member is alive, so also once the quorum has
-// ended or been stopped.
+// ReviveMember starts the stopped member id again. Its node is restored from the state the
+// member persisted when the protocol has RestoreNode, and is otherwise a fresh one. The
+// member receives none of the messages that reached its inbox while it was stopped.
+// ReviveMember returns false, having changed nothing, when the protocol allows no revive (it
+// has neither RestoreNode nor FreshRevive), RestoreNode fails, id is unknown, the member is
+// alive, Start has not run, or no member is alive, so also once the quorum has ended or been
+// stopped.
 func (q *Quorum) ReviveMember(id int) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	old, ok := q.members[id]
-	if !q.freshRevive || !q.started || !ok || old.IsAlive() {
+	if q.reviveNode == nil || !q.started || !ok || old.IsAlive() {
 		return false
 	}
 	// The old goroutine may still be handling an event and reading the inbox. Once it has
 	// returned, only the revived member reads the inbox, and no event of the old one can
 	// follow. It never takes q.mu, so this wait ends.
 	<-old.done
+	// The old member persists nothing more, so its durable state is final. Restoring comes
+	// before addRunning and the drain, so that a failure leaves everything as it was.
+	node, err := q.reviveNode(id)
+	if err != nil {
+		logrus.Errorf("Member %d: Not revived: %v", id, err)
+		return false
+	}
 	if !q.addRunning() {
 		return false
 	}
@@ -271,7 +296,7 @@ func (q *Quorum) ReviveMember(id int) bool {
 			drained = true
 		}
 	}
-	m := q.newMember(id)
+	m := q.newMember(id, node)
 	q.members[id] = m
 	logrus.Infof("Member %d: Revived.", id)
 	q.observer.OnEvent(Event{Type: EventRevived, Member: id})

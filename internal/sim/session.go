@@ -317,9 +317,10 @@ func (s *Session) Kill(id int) {
 	}
 }
 
-// Revive starts a stopped member again with fresh state (core.Quorum.ReviveMember). It works
-// while paused: the member's timers wait for Resume. It does nothing before the first
-// cluster exists, when the protocol does not allow it, or when the member cannot be revived.
+// Revive starts a stopped member again, from its persisted state when the protocol restores
+// one and with fresh state otherwise (core.Quorum.ReviveMember). It works while paused: the
+// member's timers wait for Resume. It does nothing before the first cluster exists, when the
+// protocol does not allow it, or when the member cannot be revived.
 func (s *Session) Revive(id int) {
 	s.mu.Lock()
 	q := s.quorum

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"math/rand"
 	"reflect"
 	"sync"
@@ -121,6 +122,17 @@ func TestReviveLowerBullyMemberKeepsLeader(t *testing.T) {
 	}
 }
 
+// startWith starts three members of proto and waits until every member has started.
+func startWith(t *testing.T, proto *protocol.Protocol) (*Quorum, *recordingObserver) {
+	t.Helper()
+	obs := &recordingObserver{}
+	q := NewQuorumWithOptions(3, NewMockTimer(time.Now()), Options{Observer: obs, Protocol: proto})
+	q.Start()
+	t.Cleanup(q.Stop)
+	obs.waitCount(t, 0, 3, "initial status", isEventType(EventStatus))
+	return q, obs
+}
+
 func TestReviveRefused(t *testing.T) {
 	bullyQuorum := func(t *testing.T) (*Quorum, *recordingObserver) {
 		q, obs, _ := startBully(t, 3)
@@ -132,13 +144,26 @@ func TestReviveRefused(t *testing.T) {
 		t.Cleanup(q.Stop)
 		return q, obs
 	}
+	// A stand-in protocol with neither FreshRevive nor RestoreNode.
+	noRevive := func(t *testing.T) (*Quorum, *recordingObserver) {
+		proto := loneProtocol()
+		proto.FreshRevive = false
+		return startWith(t, proto)
+	}
+	restoreFails := func(t *testing.T) (*Quorum, *recordingObserver) {
+		proto := loneProtocol()
+		proto.RestoreNode = func(int, []int, []byte) (protocol.Node, error) { return nil, errors.New("bad state") }
+		return startWith(t, proto)
+	}
 	cases := []struct {
 		name  string
 		start func(t *testing.T) (*Quorum, *recordingObserver)
 		setUp func(t *testing.T, q *Quorum, obs *recordingObserver)
 		id    int
 	}{
-		{"FreshRevive is false", func(t *testing.T) (*Quorum, *recordingObserver) { return startRun(t, 3) },
+		{"FreshRevive is false and RestoreNode is nil", noRevive,
+			func(_ *testing.T, q *Quorum, _ *recordingObserver) { q.KillMember(1) }, 1},
+		{"RestoreNode returns an error", restoreFails,
 			func(_ *testing.T, q *Quorum, _ *recordingObserver) { q.KillMember(1) }, 1},
 		{"unknown ID", bullyQuorum, nil, 3},
 		{"negative ID", bullyQuorum, nil, -1},
@@ -298,8 +323,8 @@ func TestReviveQuorumEndsWithLastMember(t *testing.T) {
 // stressRevive runs revive, kill, Snapshot and Size from several goroutines that
 // begin before Start, then stops the quorum while they still run. It checks that nothing
 // deadlocks, that some revive worked, and the events: for each member stopped and revived
-// alternate, and the quorum ends once.
-func stressRevive(t *testing.T, proto *protocol.Protocol) {
+// alternate, and the quorum ends once. It returns the events.
+func stressRevive(t *testing.T, proto *protocol.Protocol) *recordingObserver {
 	t.Helper()
 	const members = 5
 	mockTimer := NewMockTimer(time.Now())
@@ -374,6 +399,7 @@ func stressRevive(t *testing.T, proto *protocol.Protocol) {
 			t.Errorf("member %d is alive after Stop", s.Member)
 		}
 	}
+	return obs
 }
 
 func TestReviveConcurrentBully(t *testing.T) {

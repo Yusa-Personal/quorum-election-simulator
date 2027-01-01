@@ -1185,15 +1185,86 @@ func TestReviveWhilePaused(t *testing.T) {
 	log.waitFrom(t, resumed, "member 2 leading again", isMember(core.EventBecameLeader, 2))
 }
 
-// Under Raft Revive does nothing, and Kill still works as before.
-func TestReviveDoesNothingUnderRaft(t *testing.T) {
+// stopRaftMember stops member 1 and returns the term it had reached.
+func stopRaftMember(t *testing.T, s *Session) int {
+	t.Helper()
+	s.Kill(1)
+	st := s.Snapshot()[2]
+	if st.Member != 1 || st.Alive || st.Term == 0 {
+		t.Fatalf("status of the stopped member: %+v, want member 1 down after an election", st)
+	}
+	return st.Term
+}
+
+// checkRestored checks that member 1 came back at index revived of log as a Follower at the
+// term it was stopped in.
+func checkRestored(t *testing.T, log *eventLog, revived, term int) {
+	t.Helper()
+	want := core.Event{Type: core.EventStatus, Member: 1, Role: "Follower", Term: term, LeaderID: -1, Alive: true}
+	if got := log.waitFrom(t, revived, "member 1's status", isMember(core.EventStatus, 1)); got != want {
+		t.Errorf("first status of the revived member: %+v, want %+v", got, want)
+	}
+}
+
+// rejoined matches a status of member 1 that follows a leader or leads.
+func rejoined(e core.Event) bool {
+	return e.Type == core.EventStatus && e.Member == 1 && e.Alive && e.LeaderID >= 0
+}
+
+// Revive brings a stopped Raft member back at the term it had persisted.
+func TestReviveRaftMember(t *testing.T) {
 	t.Parallel()
 	s, log := startRevivable(t, "raft")
+	// Every member has persisted a term once it follows the leader.
+	log.waitFor(t, "member 1 in the cluster", rejoined)
+	term := stopRaftMember(t, s)
+	from := log.len()
+	s.Revive(1)
+	revived := log.indexFrom(t, from, "member 1 revived", isMember(core.EventRevived, 1))
+	checkRestored(t, log, revived, term)
+	log.waitFrom(t, revived, "member 1 in the cluster again", rejoined)
+}
+
+func TestReviveRaftWhilePaused(t *testing.T) {
+	t.Parallel()
+	s, log := startRevivable(t, "raft")
+	log.waitFor(t, "member 1 in the cluster", rejoined)
+	s.Pause()
+	term := stopRaftMember(t, s)
+	from := log.len()
+	s.Revive(1)
+	revived := log.indexFrom(t, from, "member 1 revived", isMember(core.EventRevived, 1))
+	checkRestored(t, log, revived, term)
+	log.waitFrom(t, revived, "member 1's timer", isMember(core.EventElectionTimer, 1))
+	time.Sleep(300 * time.Millisecond)
+	for _, e := range log.since(revived) {
+		if e.Type == core.EventElectionStarted && e.Member == 1 {
+			t.Errorf("the revived member started an election while paused: %+v", e)
+		}
+	}
+
+	resumed := log.len()
+	s.Resume()
+	log.waitFrom(t, resumed, "member 1 in the cluster again", rejoined)
+}
+
+// A protocol with neither FreshRevive nor RestoreNode refuses a revive, and Kill still works.
+func TestReviveRefusedByProtocol(t *testing.T) {
+	t.Parallel()
+	log := &eventLog{}
+	s := New(Config{Members: 3, TimeScale: 1}, log.add)
+	proto := *raft.Protocol()
+	proto.FreshRevive, proto.RestoreNode = false, nil
+	s.protocol = &proto
+	s.Start()
+	t.Cleanup(s.Close)
+	log.waitFor(t, "a leader", isType(core.EventBecameLeader))
+
 	s.Kill(1)
 	s.Revive(1)
 	time.Sleep(300 * time.Millisecond)
 	if n := log.count(isType(core.EventRevived)); n != 0 {
-		t.Errorf("%d revived events under Raft, want none", n)
+		t.Errorf("%d revived events, want none", n)
 	}
 	if st := s.Snapshot()[2]; st.Member != 1 || st.Alive {
 		t.Errorf("status of the stopped member after Revive: %+v, want it down", st)
