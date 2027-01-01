@@ -359,3 +359,57 @@ func TestHaltsAfterMaxElectionFailures(t *testing.T) {
 		t.Errorf("halted node changed state: %+v -> %+v", before, n.Status())
 	}
 }
+
+func TestDurableTransitions(t *testing.T) {
+	n := NewNode(0, members(3))
+	check := func(out []Output, want string) {
+		t.Helper()
+		seen := false
+		for i, o := range out {
+			if p, ok := o.(Persist); ok {
+				if i != 0 || string(p.State) != want {
+					t.Fatalf("persist at %d: %s, want %s", i, p.State, want)
+				}
+				seen = true
+			}
+		}
+		if seen != (want != "") {
+			t.Fatalf("outputs %+v, want state %q", out, want)
+		}
+	}
+	check(n.OnElectionTimeout(), `{"term":1,"votedFor":0}`)
+	vote := Message{From: 1, Type: MsgRequestVote, Payload: RequestVoteArgs{Term: 2, CandidateID: 1}}
+	check(n.OnMessage(vote), `{"term":2,"votedFor":1}`)
+	check(n.OnMessage(vote), "")
+	check(n.OnMessage(Message{Type: MsgAppendEntries, Payload: AppendEntriesArgs{Term: 2}}), "")
+	check(n.OnMessage(Message{Type: MsgAppendEntries, Payload: AppendEntriesArgs{Term: 3}}), `{"term":3,"votedFor":-1}`)
+	vote.Payload = RequestVoteArgs{Term: 3, CandidateID: 1}
+	check(n.OnMessage(vote), `{"term":3,"votedFor":1}`)
+	check(n.OnMessage(Message{Type: MsgRequestVoteReply, Payload: RequestVoteReply{Term: 4}}), `{"term":4,"votedFor":-1}`)
+	check(n.OnMessage(Message{Type: MsgAppendEntriesReply, Payload: AppendEntriesReply{Term: 5}}), `{"term":5,"votedFor":-1}`)
+	n.role = Leader
+	check(n.OnQuorumCheck(), "")
+}
+
+func TestRestoreDurableVote(t *testing.T) {
+	restore := Protocol().RestoreNode
+	for _, bad := range []string{"bad", "{}", `{"term":1}`, `{"votedFor":0}`, `{"term":-1,"votedFor":0}`, `{"term":2,"votedFor":9}`} {
+		if _, err := restore(0, members(3), []byte(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	peers := []int{1, 2}
+	want := NewNode(0, peers)
+	for _, state := range [][]byte{nil, {}, NewNode(0, peers).OnElectionTimeout()[0].(Persist).State} {
+		got, err := restore(0, peers, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(state) > 0 {
+			want.term, want.votedFor = 1, 0
+		}
+		if !reflect.DeepEqual(got.(*protocolNode).node, want) {
+			t.Fatalf("not a clean follower: %+v", got)
+		}
+	}
+}

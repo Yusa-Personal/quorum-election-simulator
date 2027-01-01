@@ -1,17 +1,20 @@
 0 0 timer_set timer="election" duration=2397
 0 1 timer_set timer="election" duration=1633
 0 2 timer_set timer="election" duration=2573
+1633 1 persisted state="{\"term\":1,\"votedFor\":1}"
 1633 1 notify event="election_started" peer=0 term=1 votes=0 failures=1 contacted=0 level=0 log="Member 1: Starting election for term 1 (Failures: 1)"
 1633 1 timer_set timer="election" duration=1535
 1633 1 message_sent from=1 to=0 type="RequestVote" kind="request_vote" term=1 granted=false latency=236
 1633 1 message_sent from=1 to=2 type="RequestVote" kind="request_vote" term=1 granted=false latency=224
 1633 1 status id=1 role="Candidate" term=1 leader=-1 failures=1 halted=false
+1857 2 persisted state="{\"term\":1,\"votedFor\":1}"
 1857 2 notify event="became_follower" peer=0 term=1 votes=0 failures=0 contacted=0 level=0 log="Member 2: Becoming Follower for term 1"
 1857 2 timer_set timer="election" duration=2715
 1857 2 timer_set timer="election" duration=2385
 1857 2 notify event="vote_granted" peer=1 term=1 votes=0 failures=0 contacted=0 level=0 log="Member 2: Voted for 1 in term 1"
 1857 2 message_sent from=2 to=1 type="RequestVoteReply" kind="vote_reply" term=1 granted=true latency=204
 1857 2 status id=2 role="Follower" term=1 leader=-1 failures=0 halted=false
+1869 0 persisted state="{\"term\":1,\"votedFor\":1}"
 1869 0 notify event="became_follower" peer=0 term=1 votes=0 failures=0 contacted=0 level=0 log="Member 0: Becoming Follower for term 1"
 1869 0 timer_set timer="election" duration=1697
 1869 0 timer_set timer="election" duration=2248

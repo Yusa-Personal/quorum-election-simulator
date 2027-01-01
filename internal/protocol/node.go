@@ -29,6 +29,12 @@ type Status struct {
 // Output is a decision made by a Node. The runtime executes outputs in order.
 type Output interface{ isOutput() }
 
+// Persist requires the runtime to durably record State before executing any
+// subsequent output in this slice, in particular a Send.
+type Persist struct{ State []byte }
+
+func (Persist) isOutput() {}
+
 // Send delivers Msg to Msg.To.
 type Send struct{ Msg Message }
 
@@ -108,10 +114,12 @@ type Protocol struct {
 	// Roles, MessageKinds and Events list every value of Status.Role, MessageInfo.Kind and
 	// Notify.Event that the protocol can produce. A protocol in the registry declares all
 	// three; the contract test in internal/core checks them.
-	Roles           []string
-	MessageKinds    []string
-	Events          []string
-	NewNode         func(id int, members []int) Node
+	Roles        []string
+	MessageKinds []string
+	Events       []string
+	NewNode      func(id int, members []int) Node
+	// RestoreNode is optional. Empty state starts fresh; invalid state returns an error.
+	RestoreNode     func(id int, members []int, state []byte) (Node, error)
 	DescribeMessage func(Message) MessageInfo
 	// Scenarios holds the situations a user can force, by name; nil means none.
 	Scenarios map[string]Scenario

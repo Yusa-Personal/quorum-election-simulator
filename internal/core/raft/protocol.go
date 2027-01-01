@@ -1,7 +1,9 @@
 package raft
 
 import (
+	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/Anthya1104/quorum-election-cli/internal/protocol"
 )
@@ -49,9 +51,31 @@ func Protocol() *protocol.Protocol {
 		NewNode: func(id int, members []int) protocol.Node {
 			return &protocolNode{node: NewNode(id, members)}
 		},
-		DescribeMessage: describeMessage,
-		Scenarios:       map[string]protocol.Scenario{"split-vote": splitVote},
+		RestoreNode: restoreNode, DescribeMessage: describeMessage,
+		Scenarios: map[string]protocol.Scenario{"split-vote": splitVote},
 	}
+}
+
+func restoreNode(id int, members []int, state []byte) (protocol.Node, error) {
+	n := NewNode(id, members)
+	if len(state) > 0 {
+		var s struct {
+			Term     *int `json:"term"`
+			VotedFor *int `json:"votedFor"`
+		}
+		if err := json.Unmarshal(state, &s); err != nil {
+			return nil, fmt.Errorf("raft: decode durable state: %w", err)
+		}
+		if s.Term == nil || s.VotedFor == nil || *s.Term < 0 {
+			return nil, fmt.Errorf("raft: missing vote or invalid term")
+		}
+		v := *s.VotedFor
+		if v != noVote && v != id && !slices.Contains(members, v) {
+			return nil, fmt.Errorf("raft: invalid vote %d", v)
+		}
+		n.term, n.votedFor = *s.Term, v
+	}
+	return &protocolNode{node: n}, nil
 }
 
 // splitVote makes two members time out together, so both become candidates for the same
@@ -137,6 +161,8 @@ func translate(id int, outs []Output) []protocol.Output {
 	res := make([]protocol.Output, 0, len(outs))
 	for _, out := range outs {
 		switch o := out.(type) {
+		case Persist:
+			res = append(res, protocol.Persist{State: o.State})
 		case Send:
 			res = append(res, protocol.Send{Msg: o.Msg})
 		case ResetElectionTimer:
