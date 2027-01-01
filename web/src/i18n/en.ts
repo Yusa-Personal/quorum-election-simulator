@@ -36,6 +36,7 @@ export const en = {
   "hud.legend.countdown": "Countdown (no leader)",
   "hud.legend.down": "Down",
   "hud.tip": "Click a member to take it down · drag to rotate the view",
+  "hud.tip.revive": "Click a member to take it down, again to bring it back · drag to rotate the view",
   "hud.lang": "中",
   "hud.lang.label": "切換為中文 · Switch to Chinese",
   "role.leader": "Leader",
@@ -88,4 +89,5 @@ export const en = {
   "bully.log.electionStarted": "Member {member} starts an election",
   "bully.log.becameLeader": "Member {member} becomes coordinator",
   "bully.log.becameFollower": "Member {member} accepts the coordinator",
+  "bully.log.revived": "Member {member} is back",
 } as const satisfies { readonly [K in keyof typeof zhHant]: string };

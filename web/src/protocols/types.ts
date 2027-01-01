@@ -1,6 +1,6 @@
 import type { MessageKey, MessageParams } from "../i18n/index";
 import type { Role, SimEvent } from "../sim/events";
-import type { ClusterState } from "../sim/state";
+import type { ClusterState, MemberState } from "../sim/state";
 
 /** A dictionary entry and its parameters. The page resolves it, again after a change of language. */
 export interface TextRef {
@@ -56,6 +56,10 @@ export interface ProtocolView {
   memberTitleKey: MessageKey;
   /** The label of the button that stops the leader. */
   stopLeaderKey: MessageKey;
+  /** The tip under the legend: what a click on a member does, and how to move the view. */
+  tipKey: MessageKey;
+  /** Whether a click can bring member m back: it has stopped, and the protocol lets it start again. */
+  canRevive(state: ClusterState, m: MemberState): boolean;
   /** The stat cells for a state. Their ids, order and labels are the same for every state. */
   stats(state: ClusterState): Stat[];
   legend: readonly LegendEntry[];

@@ -42,6 +42,8 @@ export interface HudView {
   subtitleKey: MessageKey;
   /** The label of the button that stops the leader. */
   stopLeaderKey: MessageKey;
+  /** The tip under the legend. */
+  tipKey: MessageKey;
   /** The stat cells for a state; their ids, order and labels never change. */
   stats(state: ClusterState): HudStat[];
   legend: readonly HudLegendEntry[];
@@ -138,6 +140,7 @@ export class Hud {
   private readonly splitVoteRow: HTMLElement;
   private readonly feedToggle: HTMLButtonElement;
   private readonly legendToggle: HTMLButtonElement;
+  private readonly tip: HTMLElement;
   private readonly sourceText: HTMLElement;
   private readonly sourceLabelKey: MessageKey;
   /** Each static text of the HUD, and each that comes from the view. */
@@ -206,7 +209,7 @@ export class Hud {
             <ul></ul>
             <ul></ul>
           </div>
-          <p class="tip">${t("hud.tip")}</p>
+          <p class="tip"></p>
         </section>
       </div>
     `;
@@ -220,6 +223,7 @@ export class Hud {
     this.feedCard = q("feed-card");
     this.feed = q("feed");
     this.legend = q("legend");
+    this.tip = root.querySelector(".tip")!;
     this.sourceText = q("source");
     this.sourceLabelKey = sourceLabelKey;
 
@@ -275,6 +279,7 @@ export class Hud {
     this.viewTexts = [
       [this.subtitle, null, () => t(view.subtitleKey)],
       [this.killLeaderBtn, null, () => t(view.stopLeaderKey)],
+      [this.tip, null, () => t(view.tipKey)],
       ...stats.map((s, i): BoundText => [labels[i], null, () => t(s.labelKey)]),
     ];
 
@@ -330,7 +335,6 @@ export class Hud {
     attr(this.feedToggle, "aria-label", "hud.feed.toggle");
     attr(this.legend, "aria-label", "hud.legend.label");
     text(one(".legend h2"), "hud.legend.title");
-    text(one(".tip"), "hud.tip");
   }
 
   /** Shows every text in the current language, the dynamic cells from the last state. */

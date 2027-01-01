@@ -1,5 +1,5 @@
 import type { ClusterState } from "../sim/state";
-import type { LegendEntry, Stat } from "./types";
+import type { LegendEntry, ProtocolView, Stat } from "./types";
 
 /** The leader's cell: who leads, or that an election is under way while anyone runs. */
 export function leaderStat(state: ClusterState): Stat {
@@ -10,6 +10,17 @@ export function leaderStat(state: ClusterState): Stat {
     value: leader ? { key: "member.name", params: { id: leader.id } } : state.aliveCount ? { key: "hud.leader.electing" } : "—",
     crown: !!leader,
     pending: !leader,
+  };
+}
+
+/**
+ * What a click on a stopped member does, and the tip that says so. fresh says that the protocol
+ * lets a member start again without its state; Go then still needs another live member.
+ */
+export function reviveView(fresh: boolean): Pick<ProtocolView, "tipKey" | "canRevive"> {
+  return {
+    tipKey: fresh ? "hud.tip.revive" : "hud.tip",
+    canRevive: (state, m) => fresh && !m.alive && state.aliveCount > 0,
   };
 }
 

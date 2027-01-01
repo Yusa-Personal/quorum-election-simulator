@@ -1,10 +1,11 @@
-import { MEMBER_LEGEND, leaderStat } from "./shared";
+import { MEMBER_LEGEND, leaderStat, reviveView } from "./shared";
 import type { FeedLine, PacketStyleId, ProtocolView, RolePose, Stat } from "./types";
 
-// Mirror Roles and MessageKinds of raft.Protocol in internal/core/raft/protocol.go. The
-// contract test in internal/core reads both lists from this file as written.
+// Mirror Roles, MessageKinds and FreshRevive of raft.Protocol in internal/core/raft/protocol.go.
+// The contract test in internal/core reads all three from this file as written.
 export const ROLES = ["Follower", "Candidate", "Leader"];
 export const MESSAGE_KINDS = ["request_vote", "vote_reply", "heartbeat", "heartbeat_reply"];
+export const FRESH_REVIVE = false;
 
 /** Raft leader election. */
 export const raft: ProtocolView = {
@@ -13,6 +14,7 @@ export const raft: ProtocolView = {
   subtitleKey: "raft.subtitle",
   memberTitleKey: "member.title",
   stopLeaderKey: "hud.killLeader",
+  ...reviveView(FRESH_REVIVE),
 
   stats(state): Stat[] {
     return [

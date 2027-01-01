@@ -11,7 +11,7 @@ import { ownView, protocolView } from "./protocols/index";
 import { SimClock } from "./sim/clock";
 import type { Role, SimEvent } from "./sim/events";
 import { ServerSource, WasmSource, type SimSource } from "./sim/source";
-import { ClusterState } from "./sim/state";
+import { ClusterState, type MemberState } from "./sim/state";
 import { detectLang, getLang, onLangChange, setLang, t, withLang, type Lang } from "./i18n/index";
 import { createFpsMeter } from "./ui/fps";
 import { Hud } from "./ui/hud";
@@ -220,7 +220,8 @@ function onEvent(e: SimEvent) {
   if (e.type === "became_leader" && bean) sparkles.burst(bean.root.getWorldPosition(from));
 }
 
-// Clicking a bean stops it; a drag that rotates the camera does not count.
+// Clicking a bean stops it, or brings a stopped one back where the view allows it; a drag that
+// rotates the camera does not count.
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let downAt: { x: number; y: number } | null = null;
@@ -234,17 +235,23 @@ function pick(ev: PointerEvent): Mochi | null {
   return hit ? (beans[hit.object.userData.memberId as number] ?? null) : null;
 }
 
+/** Whether a click on member m does anything. */
+const clickable = (m: MemberState | undefined) => !!m && (m.alive || view.canRevive(state, m));
+
 const canvas = stage.renderer.domElement;
 canvas.addEventListener("pointerdown", (ev) => (downAt = { x: ev.clientX, y: ev.clientY }));
 canvas.addEventListener("pointerup", (ev) => {
   if (!downAt || Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 6) return;
   const bean = pick(ev);
-  if (bean && state.members[bean.id]?.alive) source.kill(bean.id);
+  const m = bean ? state.members[bean.id] : undefined;
+  if (!m) return;
+  if (m.alive) source.kill(m.id);
+  else if (view.canRevive(state, m)) source.revive(m.id);
 });
 canvas.addEventListener("pointermove", (ev) => {
   if (ev.pointerType !== "mouse") return;
   const bean = pick(ev);
-  const target = bean && state.members[bean.id]?.alive ? bean : null;
+  const target = bean && clickable(state.members[bean.id]) ? bean : null;
   if (target !== hovered) {
     hovered?.setHover(false);
     target?.setHover(true);
@@ -275,7 +282,7 @@ function renderLoop(time?: number) {
       shownRoles[i] = role;
       theme.onRole?.(b, m.alive ? pose : DOWN);
     }
-    b.update(dt, t, m, pose, simClock.now, stage.camera.position, !state.leader);
+    b.update(dt, t, m, pose, simClock.now, stage.camera.position, !state.leader, view.canRevive(state, m));
   });
   packets.update(simClock.now, stage.camera);
   sparkles.update(dt);
