@@ -91,3 +91,43 @@ for (const size of SIZES) {
     expect(await clipped(page)).toEqual([]);
   });
 }
+
+/** What is wrong with the open settings in this window; `short` allows them to scroll up and down. */
+const settingsProblems = (page: Page, short: boolean) =>
+  page.evaluate((short) => {
+    const panel = document.querySelector<HTMLElement>("#hud-settings")!;
+    const box = panel.getBoundingClientRect();
+    const card = document.querySelector(".title-card")!.getBoundingClientRect();
+    const bad: string[] = [];
+    if (panel.scrollWidth > panel.clientWidth) bad.push(`scrolls sideways: ${panel.scrollWidth} in ${panel.clientWidth} px`);
+    if (!short && panel.scrollHeight > panel.clientHeight) bad.push(`scrolls: ${panel.scrollHeight} in ${panel.clientHeight} px`);
+    if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) bad.push("leaves the window");
+    if (box.top < card.bottom && box.left < card.right) bad.push("covers the card");
+    panel.scrollTop = panel.scrollHeight;
+    if (panel.querySelector(".conn")!.getBoundingClientRect().bottom > box.bottom) bad.push("its last line cannot be reached");
+    panel.scrollTop = 0;
+    return bad;
+  }, short);
+
+test("the settings fit in short windows of every width", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.addInitScript(() => {
+    window.requestAnimationFrame = (f) => window.setTimeout(() => f(performance.now()), 1000);
+  });
+  await page.goto("/?protocol=raft&lang=en&ao=0&shells=1", { waitUntil: "domcontentloaded" });
+  await page.locator('[data-action="settings"]').press("Enter");
+  await expect(page.locator("#hud-settings")).toBeVisible();
+  await expect(page.locator("#hud-settings .conn")).toContainText("Connected");
+
+  const problems: Record<string, string[]> = {};
+  for (const lang of ["en", "zh-Hant"]) {
+    // 795 and 796 are the two sides of the width from which the settings open beside the card.
+    for (const [width, height] of [[641, 600], [700, 600], [760, 600], [795, 600], [796, 600], [1280, 600], [667, 375], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      const found = await settingsProblems(page, height < 600);
+      if (found.length) problems[`${lang} ${width}x${height}`] = found;
+    }
+    await page.locator('[data-action="lang"]').press("Enter"); // No press outside, so the settings stay open
+  }
+  expect(problems).toEqual({});
+});
