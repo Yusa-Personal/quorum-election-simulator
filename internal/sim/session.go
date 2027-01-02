@@ -4,6 +4,7 @@
 package sim
 
 import (
+	"errors"
 	"math/rand"
 	"sync"
 	"sync/atomic"
@@ -48,6 +49,18 @@ type Config struct {
 	Protocol string
 }
 
+var (
+	errNoCluster = errors.New("the simulation has no cluster yet")
+	errClosed    = errors.New("the simulation is closed")
+)
+
+// restoreRequest asks run to replace the cluster with one restored from cp. run answers on
+// reply, which has room for the answer, once the new cluster runs or could not be created.
+type restoreRequest struct {
+	cp    core.Checkpoint
+	reply chan error
+}
+
 // Session keeps one quorum running and starts a fresh one when it ends or on request.
 type Session struct {
 	sink     func(core.Event)
@@ -70,6 +83,7 @@ type Session struct {
 	window     core.ITimer
 
 	restart chan int // New member count
+	restore chan restoreRequest
 	started bool
 	done    chan struct{}
 	stopped chan struct{}
@@ -94,6 +108,7 @@ func New(cfg Config, sink func(core.Event)) *Session {
 		window:   window,
 		members:  clampMembers(cfg.Members),
 		restart:  make(chan int, 1),
+		restore:  make(chan restoreRequest),
 		done:     make(chan struct{}),
 		stopped:  make(chan struct{}),
 	}
@@ -235,32 +250,63 @@ func (s *Session) endWindowIfDue() {
 	s.setWindowLocked(false)
 }
 
+// cluster is one quorum of the session. Once it is being replaced, its shutdown events would
+// only add noise, so retired silences it.
+type cluster struct {
+	*core.Quorum
+	retired atomic.Bool
+}
+
+// newCluster creates a cluster that is not started yet: one restored from cp, or a fresh one
+// of members members when cp is nil. Only a restore can fail.
+func (s *Session) newCluster(members int, cp *core.Checkpoint) (*cluster, error) {
+	c := &cluster{}
+	opts := core.Options{
+		Observer: core.ObserverFunc(func(e core.Event) {
+			if c.retired.Load() {
+				return
+			}
+			s.sink(e)
+			if e.Type == core.EventElectionStarted {
+				s.openWindow()
+			}
+		}),
+		Latency:  s.latency,
+		Protocol: s.protocol,
+	}
+	if cp == nil {
+		c.Quorum = core.NewQuorumWithOptions(members, s.clock, opts)
+		return c, nil
+	}
+	var err error
+	c.Quorum, err = core.NewQuorumFromCheckpoint(*cp, s.clock, opts)
+	return c, err
+}
+
 func (s *Session) run() {
 	defer close(s.stopped)
+	// Set while a restore is under way: the cluster to start next, in place of a fresh one,
+	// and where to report that it runs.
+	var restored *cluster
+	var reply chan<- error
 	for {
-		// Once a cluster is being replaced, its shutdown events would only add noise.
-		var retired atomic.Bool
 		s.mu.Lock()
 		// A window of the replaced cluster ends here: its Stop has returned, so none of its
 		// members can open another, and the clock event comes before the new quorum_started.
 		s.window.Stop()
 		s.setWindowLocked(false)
-		q := core.NewQuorumWithOptions(s.members, s.clock, core.Options{
-			Observer: core.ObserverFunc(func(e core.Event) {
-				if retired.Load() {
-					return
-				}
-				s.sink(e)
-				if e.Type == core.EventElectionStarted {
-					s.openWindow()
-				}
-			}),
-			Latency:  s.latency,
-			Protocol: s.protocol,
-		})
-		s.quorum = q
+		q := restored
+		if q == nil {
+			q, _ = s.newCluster(s.members, nil)
+		}
+		s.members = q.Size()
+		s.quorum = q.Quorum
 		s.mu.Unlock()
 		q.Start()
+		if reply != nil {
+			reply <- nil
+		}
+		restored, reply = nil, nil // The next cluster is fresh again
 
 		quorumDone := q.Done()
 		var ended core.ITimer
@@ -275,9 +321,23 @@ func (s *Session) run() {
 			select {
 			case <-s.done:
 				stopEnded()
-				retired.Store(true)
+				q.retired.Store(true)
 				q.Stop()
 				return
+			case req := <-s.restore:
+				// Created before the running cluster is touched, so a failure leaves it alone.
+				next, err := s.newCluster(0, &req.cp)
+				if err != nil {
+					req.reply <- err
+					continue
+				}
+				// A restart requested before this restore must not replace its cluster.
+				select {
+				case <-s.restart:
+				default:
+				}
+				restored, reply = next, req.reply
+				break wait
 			case n := <-s.restart:
 				s.mu.Lock()
 				s.members = n
@@ -295,7 +355,7 @@ func (s *Session) run() {
 			}
 		}
 		stopEnded()
-		retired.Store(true)
+		q.retired.Store(true)
 		q.Stop()
 	}
 }
@@ -360,6 +420,56 @@ func (s *Session) Restart(members int) {
 	select {
 	case s.restart <- members:
 	default:
+	}
+}
+
+// Checkpoint returns the durable state of the current cluster (core.Quorum.Checkpoint), for
+// Restore. It returns an error before the first cluster exists, once Close has begun, and
+// when the protocol keeps no durable state.
+func (s *Session) Checkpoint() (core.Checkpoint, error) {
+	s.mu.Lock()
+	q, closed := s.quorum, s.closed
+	s.mu.Unlock()
+	if closed {
+		return core.Checkpoint{}, errClosed
+	}
+	if q == nil {
+		return core.Checkpoint{}, errNoCluster
+	}
+	return q.Checkpoint()
+}
+
+// Restore replaces the cluster with one of cp.Members members that start from the states in
+// cp, and returns once it runs. Like Restart it keeps the clock's state and ends a slow
+// window. A later restart, requested or automatic, starts a fresh cluster. Restore returns
+// an error, having changed nothing, before Start, once Close has begun, and when cp is not
+// valid for the session's protocol and member limits; it also returns one when Close
+// overtakes it. The sink must not call it: it waits for events to be delivered.
+func (s *Session) Restore(cp core.Checkpoint) error {
+	s.mu.Lock()
+	started, closed := s.started, s.closed
+	s.mu.Unlock()
+	if closed {
+		return errClosed
+	}
+	if !started {
+		return errNoCluster
+	}
+	if err := core.ValidateCheckpoint(s.protocol, cp, MinMembers, MaxMembers); err != nil {
+		return err
+	}
+
+	req := restoreRequest{cp: cp, reply: make(chan error, 1)}
+	select {
+	case s.restore <- req:
+	case <-s.done:
+		return errClosed
+	}
+	select {
+	case err := <-req.reply:
+		return err
+	case <-s.stopped:
+		return errClosed
 	}
 }
 
