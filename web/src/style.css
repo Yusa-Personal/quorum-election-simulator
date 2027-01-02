@@ -800,13 +800,20 @@ h2 {
     display: none;
   }
 
-  /* No room below the card: the settings open beside it */
+  /* Keep the full row width below the card on narrow tablets. */
+  .settings {
+    max-height: calc(100vh - 2 * var(--gap) - 100% - 8px);
+    overflow-y: auto;
+  }
+}
+
+/* The card, gap and 360px panel fit side by side from 796px. */
+@media (min-width: 796px) and (max-height: 620px) {
   .settings {
     top: 0;
     left: calc(100% + 8px);
-    width: min(360px, calc(100vw - 100% - 2 * var(--gap) - 8px));
+    width: 360px;
     max-height: calc(100vh - 2 * var(--gap));
-    overflow-y: auto;
   }
 }
 
