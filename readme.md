@@ -8,8 +8,9 @@ or in a 3D browser scene that you can pause and slow down.
 All members run as goroutines in a single process and communicate over
 in-memory channels. The election rules of each protocol live in a pure domain
 package with no timers, goroutines, or I/O, so they can be tested directly. The
-simulator covers leader election and heartbeats; log replication and persistent
-storage are out of scope.
+simulator covers leader election and heartbeats, and lets a stopped member come
+back. A Raft member then recovers its term and vote, which are kept in memory.
+Log replication and storage on disk are out of scope.
 
 **[Open the live visualizer](https://quorum-kitties.pages.dev/)**: it runs
 entirely in your browser with nothing to install.
@@ -102,6 +103,9 @@ each follower counts down its election timeout.
 Messages fly between members. With Raft, letters are vote requests, hearts are
 granted votes, grey pebbles are refusals, and mint dots are heartbeats.
 
+Clicking a stopped member starts it again while another member is running. With
+Raft, it comes back as a follower with the term and vote it had persisted.
+
 With Bully, the page differs in these ways:
 
 - **Messages:** letters are `Election`, hearts are `Answer`, small crowns are
@@ -113,9 +117,8 @@ With Bully, the page differs in these ways:
   of running members. Bully has no terms and no majority, so neither appears,
   and a member's label has no term.
 - **Split vote:** there is no such button, because Bully has no votes.
-- **Bringing a member back:** clicking a stopped member starts it again. It
-  remembers nothing from before it stopped, and becomes coordinator again if it
-  has the highest live ID. With Raft, clicking a stopped member does nothing.
+- **Bringing a member back:** a member that starts again remembers nothing from
+  before it stopped, and becomes coordinator again if it has the highest live ID.
 
 The page is in Traditional Chinese and English, with a `中` / `EN` toggle in
 the panel. It first shows the language of a `?lang=` parameter, then the saved
@@ -124,7 +127,7 @@ otherwise. In-page controls, with their Traditional Chinese labels:
 
 | Control | Effect |
 | --- | --- |
-| Click a member | Stops that member. With Bully, clicking a stopped member brings it back with fresh state, as long as another member is still running. |
+| Click a member | Stops that member. Clicking a stopped member brings it back, as long as another member is still running: with its persisted term and vote under Raft, with fresh state under Bully. |
 | Drag | Rotates the view. |
 | `讓隊長下線` (stop the leader) | Stops the current leader. With Bully it reads `讓協調者下線`. |
 | `3` / `5` / `7` | Starts a fresh cluster with that many members. |
@@ -235,13 +238,13 @@ forwards these events to `internal/web` or `cmd/wasm`, which deliver them to
 | Component | Responsibility |
 | --- | --- |
 | `protocol.Node` | The interface between a protocol and the runtime: takes the start, messages, and named timers, and returns ordered outputs. |
-| `protocol.Protocol` | Describes one protocol to the runtime: its name, timers, node constructor, message descriptions, and scenarios, the roles, message kinds, and events it can produce, and whether a stopped member may start again. |
+| `protocol.Protocol` | Describes one protocol to the runtime: its name, timers, node constructor, message descriptions, and scenarios, the roles, message kinds, and events it can produce, and how a stopped member may start again: restored from its persisted state (`RestoreNode`), with fresh state (`FreshRevive`), or not at all. |
 | `internal/protocol/registry` | Finds a protocol by name. It holds Raft, the default, and Bully. |
 | `raft.Node` | Owns Raft's role, term, votes, and election rules; returns ordered outputs without performing I/O. An adapter in the same package makes it a `protocol.Node`. |
 | `raft.Cluster` | Computes the majority from the fixed membership size. |
 | `bully.Node` | Owns Bully's role, known coordinator, and election rules. It is a `protocol.Node` itself, so it needs no adapter. |
-| `Quorum` | Creates, starts, and stops members, runs a protocol's scenarios, and signals when all members have stopped. |
-| `Member` | Runs one event-loop goroutine, synchronizes access to its `protocol.Node`, and executes the node's outputs: sends messages, sets and cancels timers, reports events, and halts. |
+| `Quorum` | Creates, starts, stops, and revives members, keeps the state each one persisted, runs a protocol's scenarios, and signals when all members have stopped. |
+| `Member` | Runs one event-loop goroutine, synchronizes access to its `protocol.Node`, and executes the node's outputs: records persisted state, sends messages, sets and cancels timers, reports events, and halts. |
 | `Timer`, `Networker`, `Observer` | Boundaries for timing, message delivery, and the event stream. |
 | `sim.Session` | Manages a running cluster for the visualizer: handles kill, revive, restart, pause, slow motion, and message delay, and starts a fresh cluster after all members halt. |
 | `sim.Clock` | Single simulation clock shared by every timer and message delay in a session, so pausing or changing the slow-motion factor applies to all of them at once. |
@@ -265,8 +268,9 @@ sequenceDiagram
     M->>P: OnTimer("election")
     P->>R: OnElectionTimeout()
     R->>R: Apply election rules and update state
-    R-->>P: StartedElection, ResetElectionTimer, Send per peer
-    P-->>M: Notify, SetTimer, Send per peer
+    R-->>P: Persist, StartedElection, ResetElectionTimer, Send per peer
+    P-->>M: Persist, Notify, SetTimer, Send per peer
+    M->>M: Persist: record the new term and vote
     M->>IO: Notify: log, report election_started
     M->>IO: SetTimer: arm the timer, report election_timer
     M->>IO: Send: SendTo for each vote request
@@ -278,13 +282,13 @@ sequenceDiagram
 
 The diagram follows the election timeout of a Raft member that is not the
 leader and has not reached the election failure limit. `raft.Node` returns
-`StartedElection`, `ResetElectionTimer`, and one `Send` per peer. The adapter
-in `internal/core/raft/protocol.go` translates them, in that order, into
-`Notify`, `SetTimer`, and `Send` outputs of `internal/protocol`. `Member` logs
-the election, arms the timer with a new random duration, and sends the vote
-requests in that order. A delivered message takes the same path through
-`OnMessage`. `raft.Node` itself has no goroutines, randomness, timers, logging,
-or I/O.
+`Persist`, `StartedElection`, `ResetElectionTimer`, and one `Send` per peer. The
+adapter in `internal/core/raft/protocol.go` translates them, in that order, into
+`Persist`, `Notify`, `SetTimer`, and `Send` outputs of `internal/protocol`.
+`Member` records the new term and vote, logs the election, arms the timer with a
+new random duration, and sends the vote requests in that order. A delivered
+message takes the same path through `OnMessage`. `raft.Node` itself has no
+goroutines, randomness, timers, logging, or I/O.
 
 ### The simulation clock
 
@@ -316,6 +320,14 @@ other protocol.
 - **Election failure limit:** After five unsuccessful election attempts, the
   next election timeout halts the member. Accepting a valid heartbeat or
   becoming leader resets the failure count.
+- **Persisted state:** Whenever a member's term or vote changes, its node returns
+  `protocol.Persist` with both, and the runtime records them before it sends any
+  message that depends on them. The record is kept in memory, for as long as the
+  cluster runs.
+- **Revival:** A stopped or halted member can start again while another member is
+  alive. `Protocol.RestoreNode` builds its node from the recorded term and vote,
+  so it cannot vote twice in one term. It starts as a follower that knows no
+  leader and has no failed elections.
 - **Member shutdown:** Context cancellation stops member event loops and their
   timers, and `Quorum.Stop()` waits for those goroutines to finish.
 
@@ -484,7 +496,8 @@ cd web && npm run typecheck
   the Go event format and its TypeScript mirror in `web/src/sim/events.ts` stay
   in sync. For each protocol, it also checks that the declared message kinds and
   events are the ones it produces, and that its view in `web/src/protocols/`
-  lists the declared roles and message kinds.
+  lists the declared roles and message kinds and names the way a stopped member
+  comes back.
   [`web-import-direction.test.mjs`](scripts/web-import-direction.test.mjs)
   enforces one-way imports across the front-end directories.
 
@@ -514,8 +527,8 @@ motion. v0.5.0 adds the last two parts of the
 Current limitations:
 
 - **Election simulator:** No log replication or snapshots, and Raft's terms and
-  votes are not persisted. It is not a production implementation of either
-  protocol.
+  votes are kept in memory only, so they are lost when the cluster restarts or the
+  process or page ends. It is not a production implementation of either protocol.
 - **Single-process transport:** Messages travel over buffered channels rather
   than a real network, and a full inbox drops messages. Only the visualizer
   adds a message delay; network partitions are not simulated.
@@ -526,18 +539,16 @@ Current limitations:
 - **Static membership:** The member count is fixed when a cluster starts. With
   Raft, stopped members still count toward the original majority. `restart`
   creates a fresh cluster rather than recovering a stopped member's state.
-- **Stopped members:** With Raft, a stopped member cannot come back, because it
-  would have forgotten its term and vote. With Bully, it can start again with
-  fresh state while another member is alive: click it on the page, which calls
-  `POST /api/revive` of `serve` or `quorumSim.revive` of the WebAssembly build.
-  `play` has no command for it.
+- **Stopped members:** A stopped member can start again only while another member
+  is alive: click it on the page, which calls `POST /api/revive` of `serve` or
+  `quorumSim.revive` of the WebAssembly build. `play` has no command for it.
 - **Working-directory requirement:** Console output always works. The log file
   `log/log_output.txt` is written only when a writable `log/` directory exists
   in the working directory; otherwise the application prints one warning and
   logs to the console only.
 
-Potential extensions include simulated network faults, persistent term and vote
-storage for Raft, log replication, and dynamic membership.
+Potential extensions include simulated network faults, term and vote storage for
+Raft that outlives the process, log replication, and dynamic membership.
 
 ## Further reading
 

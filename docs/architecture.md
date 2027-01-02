@@ -45,8 +45,9 @@ flowchart TB
   a protocol and the runtime), the outputs a node returns, and `Protocol`,
   which describes one protocol to the runtime: its name, timers, node
   constructor, message descriptions and scenarios, the roles, message kinds and
-  events it can produce, and whether a stopped member may start again
-  (`FreshRevive`).
+  events it can produce, and how a stopped member may start again: from the state
+  it persisted (`RestoreNode`), with a node that remembers nothing
+  (`FreshRevive`), or not at all.
 - `internal/protocol/registry` finds a protocol by name. It holds `raft`, the
   default, and `bully`.
 - `internal/core/raft` holds the election rules and state of one Raft node, and
@@ -57,9 +58,9 @@ flowchart TB
   which is a `protocol.Node` itself and needs no adapter. It has the same import
   rule and the same absences as `raft`.
 - `internal/core` runs a cluster of any `protocol.Protocol`: one goroutine per
-  `Member`, timers, message delivery, logging, and the event stream. It imports
-  `raft` only for the protocol that runs when none is given. It knows nothing
-  about the CLI, the browser or slow motion.
+  `Member`, timers, message delivery, the state each member persisted, logging,
+  and the event stream. It imports `raft` only for the protocol that runs when
+  none is given. It knows nothing about the CLI, the browser or slow motion.
 - `internal/engine` runs the nodes of a protocol on one thread in virtual time,
   so the same input always gives the same trace. Only its own tests use it; they
   run Raft and Bully.
@@ -109,8 +110,8 @@ flowchart TB
   `onLangChange` and `detectLang`. It imports no other folder.
 - `protocols/` holds what the page shows of each protocol, as a `ProtocolView`
   (`types.ts`): the subtitle, stats, legend, feed lines, the packet style of a
-  message kind, the pose and label of a role, the split-vote button, whether a
-  stopped member can be brought back, and the legend's tip. A view
+  message kind, the pose and label of a role, the split-vote button, how a
+  stopped member can be brought back (`reviveMode`), and the legend's tip. A view
   holds dictionary keys, never resolved text. `raft.ts` and `bully.ts` are the
   views; `protocolView` in `index.ts` finds one by the protocol's id, returns
   Raft's when there is no id, and builds the neutral view of `neutral.ts` for an
@@ -136,6 +137,7 @@ flowchart TB
 | Seam | Defined in | What it separates |
 | --- | --- | --- |
 | `protocol.Node`, `protocol.Output` | `internal/protocol/node.go` | A protocol's rules from the runtime that drives them. The node returns ordered decisions; `Member.apply` in `internal/core/member.go` executes them. |
+| `protocol.Persist`, `Protocol.RestoreNode` | `internal/protocol/node.go` | What a protocol must remember from where it is kept. The node encodes its state in a `Persist` output; `Member.apply` records it, before the outputs that follow, in a slot that `Quorum` keeps in memory for each member; `Quorum.ReviveMember` passes the last record to `RestoreNode`. |
 | `protocol.TimerSpec` | `internal/protocol/node.go` | What a protocol's timers are from how they run. The protocol names each timer with its range in milliseconds; `Member` draws the duration, arms the timer and hands its fire to `OnTimer`. |
 | `protocol.Scenario` | `internal/protocol/node.go` | Which timers a forced situation fires from firing them. The protocol picks them from the members' statuses; `Quorum.RunScenario` in `internal/core/quorum.go` locks the members and fires them. |
 | Registry | `internal/protocol/registry/registry.go` | The name a user chooses from the package that implements it. `Lookup`, `Names` and `Default` serve `--protocol`, `sim.Config.Protocol` and the `protocol` option of `quorumSim.start`, which the static site fills from `?protocol=`. `--protocol` refuses an unknown name; the other two run the default. |
@@ -237,12 +239,25 @@ build mode.
   `setTimeScale`, `setAutoSlow` and `splitVote` and receives each event as a
   JSON string. `?protocol=` chooses the protocol when the page loads.
 
-`revive` starts a stopped member again with a fresh node, if the protocol sets
-`FreshRevive` and another member is alive. `core` then emits `revived`, followed
-by the member's `status` with `alive` true, and the page wakes the member. Bully
-sets `FreshRevive`. Raft does not, because a member that forgot its term and vote
-could vote twice in one term. On the page, a click on a stopped member sends
-`revive` where the view's `canRevive` allows it.
+`revive` starts a stopped member again with a new node, if the protocol allows it
+and another member is alive. `core` then emits `revived`, followed by the member's
+`status` with `alive` true, and the page wakes the member. The protocol decides
+what the new node remembers:
+
+- Raft sets `RestoreNode`, because a member that forgot its term and vote could
+  vote twice in one term. Its node returns `protocol.Persist` with both whenever
+  either changes, ahead of the messages that depend on them. The revived member is
+  a follower with that term and vote; its leader, its failure count and a halt are
+  not kept. A member that had persisted nothing starts at term 0.
+- Bully sets `FreshRevive`, because a node has nothing to remember: it learns the
+  coordinator again.
+
+If `RestoreNode` returns an error, the member stays stopped and the error is
+logged. The records last as long as the `Quorum`, so a restart begins without them.
+
+On the page, a click on a stopped member sends `revive` where the view's
+`canRevive` allows it: `reviveMode` is not `none` and another member is alive. The
+mode is `persisted` for Raft, `fresh` for Bully and `none` for the neutral view.
 
 The `play` command uses neither: it logs to the terminal and emits no events. It
 takes `--protocol` too.
@@ -272,7 +287,8 @@ stateDiagram-v2
 
 `Halted` is a flag (`raft.Status.Halted`), not a `raft.Role`: a halted node keeps its
 last role but ignores every event. A valid heartbeat or winning an election
-resets the failure count.
+resets the failure count. A halted or stopped member that is revived gets a new
+node, which starts as `Follower` with the persisted term and vote.
 
 ## Bully node roles
 
@@ -323,7 +339,7 @@ coordinator send `Heartbeat` and changes no state. Bully never halts.
 | Each registry name equals its protocol's `Name`. | `internal/protocol/registry/registry_test.go` |
 | No Go package imports a package above it in the diagram. | Review only |
 | `core.Event` JSON fields (and `omitempty` versus optional) and `EventType` values match `web/src/sim/events.ts`. | `internal/core/event_contract_test.go` |
-| For each protocol in the registry, `Roles`, `MessageKinds` and `FreshRevive` equal `ROLES`, `MESSAGE_KINDS` and `FRESH_REVIVE` of `web/src/protocols/<name>.ts`. | `internal/core/event_contract_test.go` |
+| For each protocol in the registry, `Roles` and `MessageKinds` equal `ROLES` and `MESSAGE_KINDS` of `web/src/protocols/<name>.ts`, and `REVIVE_MODE` there is `persisted` for a protocol with `RestoreNode`, `fresh` for one with `FreshRevive` and `none` otherwise. No protocol sets both. | `internal/core/event_contract_test.go` |
 | For each protocol in the registry, `MessageKinds` equals the kinds that `DescribeMessage` gives the test's sample messages, `Events` equals the events its nodes report in the test's sample run, and each of those is an `EventType`. | `internal/core/event_contract_test.go` |
 | Raft's `Roles` equals the values of `raft.Role`. No test compares Bully's `Roles` with what its nodes report. | `internal/core/event_contract_test.go` |
 | `web/src` folders import only in the directions of the front-end diagram; so `protocols/` imports only `sim/` and `i18n/`, and only the entry files import it. | `scripts/web-import-direction.test.mjs` |
@@ -357,7 +373,9 @@ CI (`.github/workflows/ci.yml`) runs both tests: `go test -race ./...` and
      `internal/protocol`. It implements `protocol.Node` and returns a
      `protocol.Protocol`, whose `Roles`, `MessageKinds` and `Events` list every
      value it can produce. A `Countdown` timer is the one the page draws as a
-     ring. Set `FreshRevive` only if a member that forgot everything is safe.
+     ring. For a stopped member to start again, set `FreshRevive` if a member that
+     forgot everything is safe. Otherwise return `protocol.Persist` ahead of the
+     messages that depend on the state, and set `RestoreNode`. Never set both.
   2. Add it to `protocols` in `internal/protocol/registry/registry.go`, under
      its `Name`. `--protocol`, `/api/config` and `quorumSim.start` then accept
      or list it.
@@ -372,8 +390,8 @@ CI (`.github/workflows/ci.yml`) runs both tests: `go test -race ./...` and
      - in the view's file, `export const ROLES = [...];` and
        `export const MESSAGE_KINDS = [...];`, each a plain list of quoted
        strings equal to the protocol's `Roles` and `MessageKinds`, and
-       `export const FRESH_REVIVE = true;` or `= false;`, equal to its
-       `FreshRevive`;
+       `export const REVIVE_MODE = "..." as const;` with `persisted` if it sets
+       `RestoreNode`, `fresh` if it sets `FreshRevive`, or `none`;
      - an entry in the test's `contractSamples` under the protocol's name:
        `messages`, one message of each type, whose kinds must be exactly
        `MessageKinds`, and `run`, which drives nodes until they have reported

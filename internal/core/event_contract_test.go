@@ -209,21 +209,39 @@ func forEachProtocol(t *testing.T, f func(t *testing.T, name string, p *protocol
 	}
 }
 
-// tsBool returns the value of `export const <name> = true;` or `= false;` in src, and
-// false for ok when src has no such constant.
-func tsBool(src, name string) (value, ok bool) {
-	m := regexp.MustCompile(`(?m)^export const ` + name + ` = (true|false);`).FindStringSubmatch(src)
-	return m != nil && m[1] == "true", m != nil
+// tsConst returns the value of `export const <name> = "<value>" as const;` in src, and false
+// for ok when src has no such constant.
+func tsConst(src, name string) (value string, ok bool) {
+	m := regexp.MustCompile(`(?m)^export const ` + name + ` = "([^"]*)" as const;`).FindStringSubmatch(src)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
 }
 
-// TestProtocolContractViews compares each protocol's Roles, MessageKinds and FreshRevive
+// reviveMode returns how a stopped member of p comes back, as ReviveMode in
+// web/src/protocols/types.ts names it, and fails the test when p sets both ways.
+func reviveMode(t *testing.T, p *protocol.Protocol) string {
+	t.Helper()
+	switch {
+	case p.FreshRevive && p.RestoreNode != nil:
+		t.Fatalf("protocol %q sets both FreshRevive and RestoreNode", p.Name)
+	case p.FreshRevive:
+		return "fresh"
+	case p.RestoreNode != nil:
+		return "persisted"
+	}
+	return "none"
+}
+
+// TestProtocolContractViews compares each protocol's Roles, MessageKinds and revive mode
 // with the constants of its view in web/src/protocols.
 func TestProtocolContractViews(t *testing.T) {
 	forEachProtocol(t, func(t *testing.T, name string, p *protocol.Protocol) {
 		path := protocolsTSDir + name + ".ts"
 		src, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatalf("protocol %q, ROLES, MESSAGE_KINDS and FRESH_REVIVE: read %s: %v", name, path, err)
+			t.Fatalf("protocol %q, ROLES, MESSAGE_KINDS and REVIVE_MODE: read %s: %v", name, path, err)
 		}
 		for _, l := range []struct {
 			goName, tsName string
@@ -239,10 +257,11 @@ func TestProtocolContractViews(t *testing.T) {
 			}
 			compareLists(t, name, l.tsName, "Go (Protocol."+l.goName+")", l.goSide, "TypeScript ("+path+")", tsSide)
 		}
-		if revive, ok := tsBool(string(src), "FRESH_REVIVE"); !ok {
-			t.Errorf("protocol %q, FRESH_REVIVE: no `export const FRESH_REVIVE = true;` or `= false;` in %s", name, path)
-		} else if revive != p.FreshRevive {
-			t.Errorf("protocol %q, FRESH_REVIVE: Go (Protocol.FreshRevive) is %v but TypeScript (%s) is %v", name, p.FreshRevive, path, revive)
+		want := reviveMode(t, p)
+		if mode, ok := tsConst(string(src), "REVIVE_MODE"); !ok {
+			t.Errorf("protocol %q, REVIVE_MODE: no `export const REVIVE_MODE = \"...\" as const;` in %s", name, path)
+		} else if mode != want {
+			t.Errorf("protocol %q, REVIVE_MODE: Go (Protocol.FreshRevive and RestoreNode) is %q but TypeScript (%s) is %q", name, want, path, mode)
 		}
 	})
 }

@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import './ts-resolve.mjs';
 
 const { protocolView } = await import('../web/src/protocols/index.ts');
-const { raft, FRESH_REVIVE: RAFT_REVIVE } = await import('../web/src/protocols/raft.ts');
-const { bully, FRESH_REVIVE: BULLY_REVIVE } = await import('../web/src/protocols/bully.ts');
+const { raft, REVIVE_MODE: RAFT_REVIVE } = await import('../web/src/protocols/raft.ts');
+const { bully, REVIVE_MODE: BULLY_REVIVE } = await import('../web/src/protocols/bully.ts');
 const { ClusterState } = await import('../web/src/sim/state.ts');
 const { t, setLang } = await import('../web/src/i18n/index.ts');
 
@@ -39,34 +39,39 @@ function both(key, params) {
 /** The ids of the members that the view lets a click bring back. */
 const revivable = (view, state) => state.members.filter((m) => view.canRevive(state, m)).map((m) => m.id);
 
-test('only Bully brings a stopped member back', () => {
-  assert.deepEqual([RAFT_REVIVE, BULLY_REVIVE], [false, true]);
+test('Raft and Bully bring a stopped member back, the neutral view does not', () => {
+  assert.deepEqual([RAFT_REVIVE, BULLY_REVIVE], ['persisted', 'fresh']);
   const state = cluster(5, 1, 4);
-  assert.deepEqual(revivable(bully, state), [1, 4]);
-  for (const view of [raft, neutral]) assert.deepEqual(revivable(view, state), [], view.id);
+  for (const view of [raft, bully]) assert.deepEqual(revivable(view, state), [1, 4], view.id);
+  assert.deepEqual(revivable(neutral, state), []);
 });
 
-test('Bully brings nobody back once no member is alive, and no live member', () => {
-  assert.deepEqual(revivable(bully, cluster(3, 0, 1)), [0, 1]);
-  assert.deepEqual(revivable(bully, cluster(3, 0, 1, 2)), []);
-  assert.deepEqual(revivable(bully, cluster(3)), []);
-});
-
-test('the tip names the second click only where it brings a member back', () => {
-  assert.deepEqual(both(bully.tipKey), [
-    '點一下成員讓它下線，再點一下讓它回來 · 拖曳旋轉視角',
-    'Click a member to take it down, again to bring it back · drag to rotate the view',
-  ]);
-  for (const view of [raft, neutral]) {
-    assert.deepEqual(both(view.tipKey), ['點一下成員讓它下線 · 拖曳旋轉視角', 'Click a member to take it down · drag to rotate the view'], view.id);
+test('Raft and Bully bring nobody back once no member is alive, and no live member', () => {
+  for (const view of [raft, bully]) {
+    assert.deepEqual(revivable(view, cluster(3, 0, 1)), [0, 1], view.id);
+    assert.deepEqual(revivable(view, cluster(3, 0, 1, 2)), [], view.id);
+    assert.deepEqual(revivable(view, cluster(3)), [], view.id);
   }
 });
 
-test('Bully writes a feed line for a revived member; the other views write none', () => {
+test('the tip names the second click only where it brings a member back', () => {
+  for (const view of [raft, bully]) {
+    assert.deepEqual(both(view.tipKey), [
+      '點一下成員讓它下線，再點一下讓它回來 · 拖曳旋轉視角',
+      'Click a member to take it down, again to bring it back · drag to rotate the view',
+    ], view.id);
+  }
+  assert.deepEqual(both(neutral.tipKey), ['點一下成員讓它下線 · 拖曳旋轉視角', 'Click a member to take it down · drag to rotate the view']);
+});
+
+test('Raft and Bully each write their own feed line for a revived member; the neutral view writes none', () => {
   const line = bully.feed(ev('revived', { member: 4 }));
   assert.equal(line.tone, 'good');
   assert.deepEqual(both(line.key, line.params), ['成員 4 回來了', 'Member 4 is back']);
-  for (const view of [raft, neutral]) assert.equal(view.feed(ev('revived', { member: 4 })), null, view.id);
+  const raftLine = raft.feed(ev('revived', { member: 4 }));
+  assert.equal(raftLine.tone, 'good');
+  assert.deepEqual(both(raftLine.key, raftLine.params), ['成員 4 從持久化狀態恢復', 'Member 4 recovered from persisted state']);
+  assert.equal(neutral.feed(ev('revived', { member: 4 })), null);
 });
 
 test('a status with alive true after stopped makes the member live again', () => {

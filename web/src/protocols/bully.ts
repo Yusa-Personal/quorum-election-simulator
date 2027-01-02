@@ -1,11 +1,11 @@
 import { leaderStat, reviveView } from "./shared";
 import type { FeedLine, PacketStyleId, ProtocolView, RolePose, Stat } from "./types";
 
-// Mirror Roles, MessageKinds and FreshRevive of bully.Protocol in internal/core/bully/bully.go.
+// Mirror Roles, MessageKinds and how a member revives in bully.Protocol of internal/core/bully/bully.go.
 // The contract test in internal/core reads all three from this file as written.
 export const ROLES = ["Follower", "Candidate", "Leader"];
 export const MESSAGE_KINDS = ["election", "answer", "coordinator", "heartbeat"];
-export const FRESH_REVIVE = true;
+export const REVIVE_MODE = "fresh" as const;
 
 /**
  * Bully leader election: the live member with the highest ID coordinates. It has no terms, no
@@ -17,7 +17,8 @@ export const bully: ProtocolView = {
   subtitleKey: "bully.subtitle",
   memberTitleKey: "member.name",
   stopLeaderKey: "bully.stopLeader",
-  ...reviveView(FRESH_REVIVE),
+  reviveMode: REVIVE_MODE,
+  ...reviveView(REVIVE_MODE),
 
   stats(state): Stat[] {
     const live = state.members.filter((m) => m.alive).map((m) => m.id);

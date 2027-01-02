@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import './ts-resolve.mjs';
 
 const { ownView, protocolView } = await import('../web/src/protocols/index.ts');
-const { raft } = await import('../web/src/protocols/raft.ts');
-const { MESSAGE_KINDS, bully } = await import('../web/src/protocols/bully.ts');
+const { raft, REVIVE_MODE: RAFT_REVIVE_MODE } = await import('../web/src/protocols/raft.ts');
+const { MESSAGE_KINDS, REVIVE_MODE: BULLY_REVIVE_MODE, bully } = await import('../web/src/protocols/bully.ts');
 const { ClusterState } = await import('../web/src/sim/state.ts');
 const { t, setLang } = await import('../web/src/i18n/index.ts');
 
@@ -25,6 +25,7 @@ const LOGGED = {
   lost_quorum: [{ member: 1 }, 'bad', '成員 1 聯絡不到過半成員，退位', 'Member 1 cannot reach a majority and steps down'],
   halted: [{ member: 1 }, 'bad', '成員 1 選舉失敗太多次，停止運作', 'Member 1 failed too many elections and stopped'],
   stopped: [{ member: 1 }, 'bad', '成員 1 下線', 'Member 1 went down'],
+  revived: [{ member: 1 }, 'good', '成員 1 從持久化狀態恢復', 'Member 1 recovered from persisted state'],
   quorum_ended: [{}, 'bad', '所有成員都停了，稍後自動重新開局', 'All members have stopped; a new round starts shortly'],
 };
 const SILENT = ['quorum_started', 'status', 'message', 'election_timer', 'election_timer_stopped', 'became_follower', 'clock'];
@@ -240,6 +241,7 @@ test('Bully feed: the text and tone of each logged event, and null for every oth
     became_leader: ['good', '成員 1 成為協調者', 'Member 1 becomes coordinator'],
     became_follower: ['info', '成員 1 接受協調者', 'Member 1 accepts the coordinator'],
     stopped: ['bad', '成員 1 下線', 'Member 1 went down'],
+    revived: ['good', '成員 1 回來了', 'Member 1 is back'],
     quorum_ended: ['bad', '所有成員都停了，稍後自動重新開局', 'All members have stopped; a new round starts shortly'],
   };
   for (const type of [...Object.keys(LOGGED), ...SILENT]) {
@@ -278,4 +280,14 @@ test('Bully names no term and offers no split vote; each view labels its own sto
   assert.equal(bully.scenarios.splitVote.offered, false);
   assert.deepEqual(both(bully.stopLeaderKey), ['讓協調者下線', 'Stop coordinator']);
   for (const view of [raft, neutral]) assert.deepEqual(both(view.stopLeaderKey), ['讓隊長下線', 'Stop leader']);
+});
+
+test('the revive mode of each view, and the title that names persisted recovery only for Raft', () => {
+  assert.deepEqual([RAFT_REVIVE_MODE, BULLY_REVIVE_MODE], ['persisted', 'fresh']);
+  assert.deepEqual([raft, bully, neutral].map((view) => view.reviveMode), ['persisted', 'fresh', 'none']);
+  assert.deepEqual(both(raft.reviveTitleKey, { id: 2, term: 3 }), [
+    '成員 2 · Term 3（點一下從持久化狀態恢復）',
+    'Member 2 · Term 3 (click to recover from persisted state)',
+  ]);
+  for (const view of [bully, neutral]) assert.equal(view.reviveTitleKey, undefined, view.id);
 });

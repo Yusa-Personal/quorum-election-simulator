@@ -1,11 +1,11 @@
 import { MEMBER_LEGEND, leaderStat, reviveView } from "./shared";
 import type { FeedLine, PacketStyleId, ProtocolView, RolePose, Stat } from "./types";
 
-// Mirror Roles, MessageKinds and FreshRevive of raft.Protocol in internal/core/raft/protocol.go.
+// Mirror Roles, MessageKinds and how a member revives in raft.Protocol of internal/core/raft/protocol.go.
 // The contract test in internal/core reads all three from this file as written.
 export const ROLES = ["Follower", "Candidate", "Leader"];
 export const MESSAGE_KINDS = ["request_vote", "vote_reply", "heartbeat", "heartbeat_reply"];
-export const FRESH_REVIVE = false;
+export const REVIVE_MODE = "persisted" as const;
 
 /** Raft leader election. */
 export const raft: ProtocolView = {
@@ -13,8 +13,10 @@ export const raft: ProtocolView = {
   name: "Raft",
   subtitleKey: "raft.subtitle",
   memberTitleKey: "member.title",
+  reviveTitleKey: "raft.member.reviveTitle",
   stopLeaderKey: "hud.killLeader",
-  ...reviveView(FRESH_REVIVE),
+  reviveMode: REVIVE_MODE,
+  ...reviveView(REVIVE_MODE),
 
   stats(state): Stat[] {
     return [
@@ -52,6 +54,8 @@ export const raft: ProtocolView = {
         return { key: "raft.log.halted", params: { member: e.member }, tone: "bad" };
       case "stopped":
         return { key: "log.stopped", params: { member: e.member }, tone: "bad" };
+      case "revived":
+        return { key: "raft.log.revived", params: { member: e.member }, tone: "good" };
       case "quorum_ended":
         return { key: "log.quorumEnded", params: {}, tone: "bad" };
       default:
