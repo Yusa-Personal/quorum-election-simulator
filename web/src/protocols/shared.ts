@@ -1,5 +1,5 @@
 import type { ClusterState } from "../sim/state";
-import type { LegendEntry, ProtocolView, Stat } from "./types";
+import type { LegendEntry, ProtocolView, ReviveMode, Stat } from "./types";
 
 /** The leader's cell: who leads, or that an election is under way while anyone runs. */
 export function leaderStat(state: ClusterState): Stat {
@@ -14,13 +14,14 @@ export function leaderStat(state: ClusterState): Stat {
 }
 
 /**
- * What a click on a stopped member does, and the tip that says so. fresh says that the protocol
- * lets a member start again without its state; Go then still needs another live member.
+ * Whether a click on a stopped member brings it back, and the tip that says so. Whatever the mode,
+ * Go also needs another live member.
  */
-export function reviveView(fresh: boolean): Pick<ProtocolView, "tipKey" | "canRevive"> {
+export function reviveView(mode: ReviveMode): Pick<ProtocolView, "tipKey" | "canRevive"> {
+  const revives = mode !== "none";
   return {
-    tipKey: fresh ? "hud.tip.revive" : "hud.tip",
-    canRevive: (state, m) => fresh && !m.alive && state.aliveCount > 0,
+    tipKey: revives ? "hud.tip.revive" : "hud.tip",
+    canRevive: (state, m) => revives && !m.alive && state.aliveCount > 0,
   };
 }
 

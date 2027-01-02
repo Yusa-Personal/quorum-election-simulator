@@ -46,6 +46,12 @@ export interface RolePose {
   labelKey: MessageKey;
 }
 
+/**
+ * How a stopped member may start again: not at all, with a fresh state that remembers nothing, or
+ * from the state it persisted.
+ */
+export type ReviveMode = "none" | "fresh" | "persisted";
+
 /** What the page shows for one protocol. It holds dictionary keys, never resolved text. */
 export interface ProtocolView {
   id: string;
@@ -54,11 +60,14 @@ export interface ProtocolView {
   subtitleKey: MessageKey;
   /** The title of a member's label; its text may use {id} and {term}. */
   memberTitleKey: MessageKey;
+  /** The title instead while a click can bring the stopped member back, if the view has its own. */
+  reviveTitleKey?: MessageKey;
   /** The label of the button that stops the leader. */
   stopLeaderKey: MessageKey;
   /** The tip under the legend: what a click on a member does, and how to move the view. */
   tipKey: MessageKey;
-  /** Whether a click can bring member m back: it has stopped, and the protocol lets it start again. */
+  reviveMode: ReviveMode;
+  /** Whether a click can bring member m back: it has stopped, reviveMode allows it, and another member is alive. */
   canRevive(state: ClusterState, m: MemberState): boolean;
   /** The stat cells for a state. Their ids, order and labels are the same for every state. */
   stats(state: ClusterState): Stat[];

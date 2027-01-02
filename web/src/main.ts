@@ -153,7 +153,7 @@ function rebuild(n: number) {
   packets.clear();
   beginCast(shellCount(n, window.innerWidth, params.get("shells")));
   beans = Array.from({ length: n }, (_, id) => {
-    const bean = new Mochi(id, view.memberTitleKey, theme.memberLook);
+    const bean = new Mochi(id, view.memberTitleKey, theme.memberLook, view.reviveTitleKey);
     theme.dress?.(bean);
     const [x, z] = standAt(theme, id, n);
     bean.root.position.set(x, 0, z);
@@ -234,6 +234,7 @@ function onEvent(e: SimEvent) {
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let downAt: { x: number; y: number } | null = null;
+/** The bean under the mouse, whether or not a click on it does anything. */
 let hovered: Mochi | null = null;
 
 function pick(ev: PointerEvent): Mochi | null {
@@ -260,14 +261,18 @@ canvas.addEventListener("pointerup", (ev) => {
 canvas.addEventListener("pointermove", (ev) => {
   if (ev.pointerType !== "mouse") return;
   const bean = pick(ev);
-  const target = bean && clickable(state.members[bean.id]) ? bean : null;
-  if (target !== hovered) {
+  if (bean !== hovered) {
     hovered?.setHover(false);
-    target?.setHover(true);
-    hovered = target;
-    canvas.style.cursor = target ? "pointer" : "";
+    bean?.setHover(true);
+    hovered = bean;
   }
+  updateCursor();
 });
+/** The frame loop calls it too: whether a click does anything can change while the mouse rests. */
+function updateCursor() {
+  const cursor = hovered && clickable(state.members[hovered.id]) ? "pointer" : "";
+  if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
+}
 
 const fpsTick = params.has("fps") ? createFpsMeter() : null;
 const timer = new THREE.Timer();
@@ -293,6 +298,7 @@ function renderLoop(time?: number) {
     }
     b.update(dt, t, m, pose, simClock.now, stage.camera.position, !state.leader, view.canRevive(state, m));
   });
+  updateCursor();
   packets.update(simClock.now, stage.camera);
   sparkles.update(dt);
   hud.update(state);

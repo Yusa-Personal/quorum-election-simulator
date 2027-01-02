@@ -180,8 +180,11 @@ export class Mochi {
   /** Whether the leader wears the built-in crown; themes with their own headwear turn it off. */
   crownEnabled = true;
 
-  /** titleKey is the text of the label's title, which may use {id} and {term}. */
-  constructor(readonly id: number, private readonly titleKey: MessageKey, look?: MemberLook) {
+  /**
+   * titleKey is the text of the label's title, and reviveTitleKey the one that replaces it while a
+   * click brings the stopped member back. Both may use {id} and {term}.
+   */
+  constructor(readonly id: number, private readonly titleKey: MessageKey, look?: MemberLook, private readonly reviveTitleKey = titleKey) {
     this.lampHeight = look?.lampHeight ?? 0.5;
     this.lampIntensity = look?.lampIntensity ?? 2;
 
@@ -343,7 +346,7 @@ export class Mochi {
     this.leaderSigil.spin(t, 1);
 
     this.updateTimer(dt, m, now, pose === "follower", noLeader);
-    this.updateLabel(m, shown);
+    this.updateLabel(m, shown, canRevive);
   }
 
   /** One substep of the fur spike's bounce: hop cycle, squash spring, top lag and tail. */
@@ -407,15 +410,15 @@ export class Mochi {
     }
   }
 
-  private updateLabel(m: MemberState, shown: ShownPose) {
+  private updateLabel(m: MemberState, shown: ShownPose, canRevive: boolean) {
     const status = t(shown.labelKey);
     // The language is part of the key, so the label reads its text again after a switch.
-    const key = `${getLang()}|${shown.pose}|${status}|${m.term}`;
+    const key = `${getLang()}|${shown.pose}|${status}|${m.term}|${canRevive}`;
     if (key === this.labelKey) return;
     this.labelKey = key;
     this.label.className = `member-label ${shown.pose.toLowerCase()}`;
     this.label.innerHTML = `<span class="member-name">${m.id}</span><span class="member-role">${status}</span>`;
-    this.label.title = t(this.titleKey, { id: m.id, term: m.term });
+    this.label.title = t(!m.alive && canRevive ? this.reviveTitleKey : this.titleKey, { id: m.id, term: m.term });
   }
 
   private buildCrown() {

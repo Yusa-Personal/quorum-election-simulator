@@ -12,7 +12,8 @@ export function neutralView(id: string): ProtocolView {
     subtitleKey: "neutral.subtitle",
     memberTitleKey: "member.name",
     stopLeaderKey: "hud.killLeader",
-    ...reviveView(false), // Whether the protocol lets a member start again is unknown here
+    reviveMode: "none" as const, // Whether the protocol lets a member start again is unknown here
+    ...reviveView("none"),
 
     stats: (state) => [
       leaderStat(state),
