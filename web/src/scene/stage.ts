@@ -23,6 +23,11 @@ export interface StageOptions {
   background: readonly [string, string, string];
   /** Shift the scene right on wide screens to leave room for the HUD (default true). */
   reserveHud?: boolean;
+  /**
+   * The bottom right corner of the HUD's top left card, in CSS px from the container's top left.
+   * On wide screens the shift of reserveHud follows its size; absent or null keeps the full shift.
+   */
+  topCard?: () => { right: number; bottom: number } | null;
   /** Light colors and intensities; absent keeps the default daylight. */
   lighting?: Lighting;
   /** Bloom strength; absent means no bloom pass. */
@@ -60,9 +65,11 @@ export class Stage {
   private fitDistance: number;
 
   private readonly freeBand?: StageOptions["freeBand"];
+  private readonly topCard?: StageOptions["topCard"];
 
   constructor(private readonly container: HTMLElement, opts: StageOptions) {
     this.freeBand = opts.freeBand;
+    this.topCard = opts.topCard;
     // The canvas is not anti-aliased: everything renders into the composer's multisampled
     // target. Pixel ratio is capped at 1.5, and MSAA drops from 4 to 2 samples above 1,
     // where edges are already finer.
@@ -130,7 +137,11 @@ export class Stage {
     // it right of the card.
     const portrait = w / h < 0.9;
     const band = portrait ? this.freeBand?.() : null;
-    const fullW = !portrait && w > 900 && this.reserveHud ? w + Math.min(320, w * 0.2) : w;
+    // The card covers only part of the upper half, where the far members stand: the shift is the
+    // card's width times the share of that half it covers.
+    const card = this.topCard?.();
+    const shift = Math.min(320, w * 0.2, card ? (card.right * card.bottom) / (h / 2) : Infinity);
+    const fullW = !portrait && w > 900 && this.reserveHud ? w + shift : w;
     const fullH = portrait ? (band ? Math.max(h, band.top + band.bottom) : h * 1.12) : h;
     if (fullW !== w || fullH !== h) this.camera.setViewOffset(fullW, fullH, 0, 0, w, h);
     else this.camera.clearViewOffset();

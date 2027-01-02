@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-test("Bully renders the member roster and a nonblank 3D scene", async ({ page }, info) => {
+test("Bully renders its members and a nonblank 3D scene", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.goto("/?protocol=bully&lang=en&ao=0&slowmo=1", { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("list", { name: "Member status" }).getByRole("listitem").first()).toBeVisible();
+  await expect(page.locator(".member-label")).toHaveCount(5);
   await expect(page.locator(".member-label").first()).toBeVisible();
   const canvas = page.locator("canvas").first();
   await expect(canvas).toBeVisible();

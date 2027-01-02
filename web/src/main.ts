@@ -60,19 +60,27 @@ const sceneEl = document.getElementById("scene")!;
 /** Matches the phone layout of style.css, where the title card and the dock span the screen. */
 const phoneLayout = window.matchMedia("(max-width: 640px)");
 /**
- * The gap between the title card and the feed, in which phone screens center the stage. The
- * feed counts at its collapsed height, so expanding it does not move the scene.
+ * The gap between the title card and the bottom dock, in which phone screens center the stage.
+ * The feed counts at its collapsed height, so expanding it does not move the scene, and the
+ * popovers do not count.
  */
 function freeBand() {
   if (!phoneLayout.matches) return null;
   const card = document.querySelector(".title-card");
   const feed = document.querySelector(".feed");
-  if (!card || !feed) return null;
+  const legendButton = document.querySelector(".corner-btn");
+  if (!card || !feed || !legendButton) return null;
   const origin = sceneEl.getBoundingClientRect().top;
   return {
     top: card.getBoundingClientRect().bottom - origin,
-    bottom: feed.getBoundingClientRect().bottom - origin - collapsedHeight(feed),
+    bottom: Math.min(feed.getBoundingClientRect().bottom - collapsedHeight(feed), legendButton.getBoundingClientRect().top) - origin,
   };
+}
+/** The corner of the title card up to which it covers the scene on wide screens. */
+function topCard() {
+  const card = document.querySelector(".title-card")?.getBoundingClientRect();
+  const origin = sceneEl.getBoundingClientRect();
+  return card ? { right: card.right - origin.left, bottom: card.bottom - origin.top } : null;
 }
 /**
  * Measures a hidden collapsed copy of the feed beside it, so the answer holds also while the
@@ -84,7 +92,7 @@ function collapsedHeight(feed: Element) {
   probe.classList.add("collapsed");
   probe.removeAttribute("aria-label");
   probe.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-  probe.style.cssText = "position: absolute; left: 0; right: 0; bottom: 0; visibility: hidden";
+  probe.style.cssText = `position: absolute; left: 0; bottom: 0; width: ${feed.getBoundingClientRect().width}px; visibility: hidden`;
   feed.parentElement!.appendChild(probe);
   const h = probe.getBoundingClientRect().height;
   probe.remove();
@@ -92,6 +100,7 @@ function collapsedHeight(feed: Element) {
 }
 const stage = new Stage(sceneEl, {
   freeBand,
+  topCard,
   ambientOcclusion,
   scenery: (scene) => theme.build(scene),
   background: theme.background,
