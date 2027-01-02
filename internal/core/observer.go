@@ -19,7 +19,7 @@ const (
 	EventLostQuorum           EventType = "lost_quorum"
 	EventHalted               EventType = "halted"
 	EventStopped              EventType = "stopped"
-	EventRevived              EventType = "revived" // A stopped member runs again with fresh state
+	EventRevived              EventType = "revived" // A stopped member runs again, with restored or fresh state
 	EventClock                EventType = "clock"   // Emitted by the session, never by core
 )
 
