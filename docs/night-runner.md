@@ -1,10 +1,12 @@
-# Night runner (version 2.1)
+# Night runner (version 3.0)
 
 This is the complete procedure for the unattended Claude Code cloud task.
 While R3 is Enabled a run first tends runner pull requests, one after another,
 and hands each one that is ready to GitHub's merge queue. It then takes queue
 items, one after another, through implementation, critic review and a pull
-request into `main`. Section 8 sets the limits of both.
+request into `main`. Between items it tends again, and when the next item
+needs a pull request of this run to land first, it waits for that (section 6,
+**Waiting**). Section 8 sets the limits.
 The merge queue merges a pull request after the run handed it over. Each
 update of `main` deploys the WebAssembly site to Cloudflare Pages in production
 (decisions 2026-11-15 "Night runner" and 2026-12-22 "The merge queue is the
@@ -26,6 +28,8 @@ is always called the merge queue.
   or stops, the run first prints the run summary (section 3, step 10) for what
   it has done so far, with the reason. To stop tending (section 6) is not to
   stop the run.
+- **This file stays in view.** A run is long. When its context has been
+  summarized, it reads this file again from its start commit before it goes on.
 - **Public repository.** Everything a run writes is public. No absolute local
   paths, no account names beyond the repository's, no secrets, no tokens.
 - **Language.** Commits, pull request titles and bodies, reports and code
@@ -117,6 +121,8 @@ field. A title file holds one line with no line break at its end.
 | Change its title | `gh api --method PATCH <repo>/pulls/<n> -F title=@<file>` |
 | Open a pull request | `gh api --method POST <repo>/pulls -f head=claude/item-<id> -f base=main -F title=@<title file> -F body=@<body file>` |
 | Post a comment | `gh api --method POST <repo>/issues/<n>/comments -F body=@<file>` |
+| Read the pull requests updated last (`head.ref`, `updated_at`) | `gh api "<repo>/pulls?state=all&sort=updated&direction=desc&per_page=30"` |
+| Read the `CI` run for the push of one commit to `main` (`workflow_runs[0]`: `status`, `conclusion`) | `gh api "<repo>/actions/workflows/ci.yml/runs?event=push&head_sha=<sha>&per_page=1"` |
 | Read the latest completed `CI` run for a push to `main` (`workflow_runs[0].conclusion`) | `gh api "<repo>/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1"` |
 
 To change a title or a body, a run first reads it into a file with this
@@ -145,26 +151,50 @@ makes it says what to do instead.
       If it concluded anything other than `success`, exit and report it: the
       site may be broken or undeployed, and that is the owner's to look at. A
       run still in progress does not stop preflight.
-   4. If rollout step R3 (section 9) is **Enabled**, tend open runner pull
+   4. **One run at a time.** Read the pull requests updated last. If one whose
+      `head.ref` begins with `claude/item-` was updated less than 25 minutes
+      before the run's start, another run may still be working: exit with a
+      run summary that names it and asks nothing of the owner. Then run
+      `pick`, and exit in the same way if it answers `stop` with reason
+      `claim-in-progress`. Any other answer is not acted on here.
+   5. If rollout step R3 (section 9) is **Enabled**, tend open runner pull
       requests until the loop of section 6 ends.
-2. **Select.** If the run has claimed 3 items, or more than 45 minutes have
-   passed since the run's start (compare `date -u` with the recorded time), go
-   to step 10. Otherwise run `pick` and act on its answer:
-   - `item`: claim the item `id` in step 3; the answer's `baseSha` is the base
-     for this item.
-   - `stop` with reason `claim-in-progress`: exit with a run summary that
-     names it and asks nothing of the owner.
-   - `stop` with any other reason (`orphaned-claim`, `open-cap`): exit and
-     report the reason and its `detail`.
-   - `none`: exit.
+2. **Select.** Fetch `main` and check it out.
+   1. If `main` has changed this file, `AGENTS.md` or
+      `.agent-line/manifest.json` since the run's start, or a wait has expired
+      (section 6, **Waiting**), go to step 10. If a limit of section 8 on
+      claiming is reached, wait (section 6, **Waiting**) while a pull request
+      is on its way, and otherwise go to step 10.
+   2. Read the `CI` run for the push of the tip of `main`. If it completed
+      with anything other than `success`, go to step 10 and report it, as in
+      step 1.3. If it has not completed, or none is listed yet, wait 2 minutes
+      and begin step 2 again; after 20 minutes of this for one tip, go to
+      step 10 and report it.
+   3. Run `pick` and act on its answer. Section 6, **Waiting**, says when a
+      pull request is on its way.
+      - `item`: claim the item `id` in step 3; the answer's `baseSha` is the
+        base for this item. If it is not the commit whose `CI` run was just
+        read, begin step 2 again.
+      - `stop` with reason `claim-in-progress`: exit with a run summary that
+        names it and asks nothing of the owner.
+      - `stop` with reason `orphaned-claim`: exit and report the reason and
+        its `detail`.
+      - `stop` with reason `open-cap`, or `none`: if a pull request is on its
+        way, wait (section 6, **Waiting**). Otherwise go to step 10, and for
+        `open-cap` report the reason and its `detail`.
 
-   Name each entry of the answer's `skipped` in the run summary.
+   Name each entry of the last answer's `skipped` in the run summary.
 3. **Claim** the item by creating `claude/item-<id>` at the base with one
    empty commit `chore: claim <id>`. Push without force. On rejection another
    run claimed the item, so exit.
-4. **Implement** the item, following `AGENTS.md`. Keep the diff to what the
-   item requires. Go changes that alter behaviour come with tests. If the item
-   is ambiguous or contradicts the repository, write no code and go to step 6
+4. **Implement** the item, following `AGENTS.md`, in one fresh subagent per
+   item, so that no item is built in the context of another. It receives the
+   item file, the plan and spec sections the item names, `AGENTS.md` and
+   sections 1 and 4 of this file. It commits locally and writes nothing to
+   GitHub.
+   The run itself does every other step. Keep the diff to what the item
+   requires. Go changes that alter behaviour come with tests. If the item is
+   ambiguous or contradicts the repository, write no code and go to step 6
    with `result: blocked` and the questions. If nothing needs to change, go to
    step 6 with `result: no-op`.
 5. **Critic review** (section 5), with its fixes committed.
@@ -179,14 +209,16 @@ makes it says what to do instead.
 9. **Push** without force and **open a ready-for-review pull request** into
    `main` with the body of section 7. Title: a summary of the item, prefixed
    `[FAILED] ` or `[NEEDS-DECISION] ` as section 4.4 says. Then return to a
-   clean checkout of `main`, as the end of section 6 says, and go back to
-   step 2. Each item has its own claim, branch, critic review, report, full
-   check and pull request; nothing found or tested for one item counts for
-   another.
+   clean checkout of `main`, as the end of section 6 says. While R3 is
+   **Enabled**, tend again (section 6); then go back to step 2. Each item has
+   its own claim, branch, critic review, report, full check and pull request;
+   nothing found or tested for one item counts for another.
 10. **Run summary.** Read once each pull request this run handed to the merge
-    queue (section 6, **Merge**); wait for nothing. Then print one summary and
-    stop. It holds:
+    queue (section 6, **Merge**) and has not yet seen merged; wait for nothing
+    more. Then print one summary and stop. It holds:
     - the run's start and end (UTC) and why the run ended;
+    - the minutes spent waiting, and each pull request whose wait expired
+      (section 6, **Waiting**), with the last `reasons` of `tend` for it;
     - each section 6 action: the pull request, the `action` and what came of
       it;
     - under **Handed to the merge queue**, each pull request for which `merge`
@@ -194,8 +226,7 @@ makes it says what to do instead.
       write **landed** and its `merge_commit_sha` when the read shows `merged`
       true, and otherwise **not landed when the run ended**; when the read
       failed, write **state not read**. A hand-off is not a merge: the merge
-      queue merges the pull request later, usually after the run has ended, or
-      removes it;
+      queue merges the pull request later, or removes it;
     - each pull request whose hand-off has an unknown result
       (`enqueue-unknown`), and each one found already in the merge queue;
     - each pull request that `tend` listed as removed from the merge queue
@@ -349,10 +380,31 @@ merge queue merges it later or removes it.
 **The loop.** The run repeats this section: it runs `tend`, acts on the
 answer, returns to a clean checkout of `main`, and runs `tend` again. Each
 `tend` answer other than `none` is one section 6 action, whatever comes of it.
-Before each `tend`, the run stops tending and goes on to step 2 of section 3
-when it has taken 10 section 6 actions, or when more than 45 minutes have
-passed since the run's start (compare `date -u` with the recorded time). It also stops tending when `tend` answers `none` and when
-a step below says so.
+Before each `tend`, the run goes to step 10 of section 3 when a limit of
+section 8 on section 6 actions is reached, or when `main` has changed this
+file, `AGENTS.md` or `.agent-line/manifest.json` since the run's start. The
+run stops tending and goes on to step 2 of section 3 when `tend` answers
+`none` and when a step below says so.
+
+**Waiting.** A pull request is on its way when both hold:
+
+- this run opened it, pushed to it, requested a review of it or handed it to
+  the merge queue;
+- it is open, and the last `tend` lists it in `skipped`, or the last `merge`
+  answered for it, with a `verdict` of `wait:ci`, `wait:codex`,
+  `wait:mergeable` or `wait:queue`.
+
+The run waits only where step 2 of section 3 sends it here, so never while
+`pick` has an item it may claim. It waits 2 minutes, returns to a clean
+checkout of `main` and begins **The loop** again. A `tend` that answers `none` is no
+section 6 action, so waiting uses none.
+
+A wait expires when the pull request is still on its way 20 minutes after the
+last thing this run did to it (opened it, pushed, requested a review or handed
+it over). The usual cause is a reviewer that does not answer, for example at
+its usage limit. The run then claims nothing more and goes to step 10 of
+section 3, because the next pull request would meet the same. It changes
+nothing on the pull request.
 
 Run `tend` (section 3, "The kit"). Its answer names at most one pull request
 (`pr`, with its head commit `headSha`) and an `action`, and lists each one it
@@ -450,8 +502,9 @@ answer, and never while a merge of that pull request is in progress.
    - `reason` `enqueue-unknown`: the request may have been sent, and its
      result could not be read, so the pull request may be in the merge queue.
      Change nothing, do not run `merge` for this pull request again in this
-     run, name it in the run summary and stop tending. A later run acts on what
-     its own `tend` answers for the pull request.
+     run, name it in the run summary and stop tending. If a later `tend` of
+     this run answers `merge` for it, go to step 10 of section 3. A later run
+     acts on what its own `tend` answers for the pull request.
 
    In every case below, the pull request is not in the merge queue.
    - `reasons` that hold code `collect-failed`: unknown state under section 1.
@@ -461,7 +514,8 @@ answer, and never while a merge of that pull request is in progress.
    - `reason` `squash-settings` or `kit-mismatch`: the repository's settings
      or the kit pin are wrong, not the pull request, and every hand-off would
      be refused in the same way. Change nothing more, put the `reason` and its
-     `detail` in the run summary for the owner, and stop tending.
+     `detail` in the run summary for the owner, and go to step 10 of
+     section 3: nothing this run builds could land.
    - Any other answer: prefix the title `[NEEDS-DECISION] ` and add
      "Merge refused: <verdict>, <reason code>." under `## Review fixes`, where
      the reason code is the answer's `reason` when it has one, and otherwise
@@ -475,14 +529,14 @@ checkout of `main` before the next `tend` and before step 2 of section 3: it
 aborts an unfinished merge, discards uncommitted and untracked files, fetches
 `main` and checks it out. A pull request in the merge queue is still open. It
 counts toward `max_open`, and it satisfies a dependent's `dependsOn` only once
-the merge queue has merged it, so the next item of a chain is usually claimed
-by a later run.
+the merge queue has merged it. `pick` reads this afresh each time, so the next
+item of a chain can be claimed in the same run.
 
 The merge queue builds each pull request on top of `main` and of the pull
 requests ahead of it, runs the required checks on that merge group and merges
-what passes. Pull requests handed over in one run usually land together, in
-one update of `main` and one deploy. The run waits for neither. The next
-run's preflight (step 1.3) reads the result of the deploy and exits if it
+what passes. Pull requests handed over at about the same time usually land
+together, in one update of `main` and one deploy. Before each claim the run
+reads the result of the last deploy (section 3, step 2.2) and ends if it
 failed. A run never reverts a merge and never takes a pull request out of the
 merge queue. Both are the owner's (decision 2026-11-15 "Night runner").
 
@@ -523,8 +577,14 @@ opens.
 
 ## 8. Limits and scheduled task settings
 
-- At most 10 section 6 actions and at most 3 items per run, none begun more
-  than 45 minutes after the run's start. Work begun before then is finished.
+- **Claiming.** At most 10 items per run, and none claimed more than 150
+  minutes after the run's start.
+- **Section 6 actions.** At most 30 per run, and no `tend` more than 180
+  minutes after the run's start, so that the last item can still land.
+- Work begun before a limit is finished. The time is `date -u` compared with
+  the recorded start.
+- **Waiting.** At most 20 minutes for one pull request (section 6) and for the
+  `CI` run of one tip of `main` (section 3, step 2.2).
 - The open-pull-request cap and the fix-round cap are the `runner` lane's
   `max_open` and `max_fix_rounds` in `.agent-line/manifest.json`.
 
