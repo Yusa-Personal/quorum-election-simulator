@@ -38,6 +38,8 @@ var (
 	tsPostCall    = regexp.MustCompile(`\bpost\(\s*"([^"]+)"\s*(?:,([^;]*?))?,?\s*\);`)
 	tsBody        = regexp.MustCompile(`^(?:\w+\s*\?\s*)?\{([^{}]*)\}(?:\s*:\s*undefined)?$`)
 	tsBodyField   = regexp.MustCompile(`^(\w+)(?:\s*:\s*[^:]+)?$`)
+	tsGetName     = regexp.MustCompile(`\bget\b`)
+	tsGetCall     = regexp.MustCompile(`\bget\(\s*"([^"]+)"\s*\);`)
 	tsEventSource = regexp.MustCompile(`\bnew EventSource\("([^"]+)"\)`)
 )
 
@@ -114,6 +116,20 @@ func tsPosts(t *testing.T, class string) map[string][]string {
 		}
 	}
 	return posts
+}
+
+// tsGets returns the paths that ServerSource reads with get.
+func tsGets(t *testing.T, class string) []string {
+	t.Helper()
+	calls := tsGetCall.FindAllStringSubmatch(class, -1)
+	if n := len(tsGetName.FindAllString(class, -1)); n != len(calls) {
+		t.Fatalf("%s: ServerSource names `get` %d times, but %d of them read as `get(\"<path>\");`", sourceTSPath, n, len(calls))
+	}
+	var paths []string
+	for _, c := range calls {
+		paths = append(paths, c[1])
+	}
+	return paths
 }
 
 func parseGo(t *testing.T, path string) *ast.File {
@@ -354,6 +370,22 @@ func TestCommandContractStartOptions(t *testing.T) {
 		"TypeScript (SourceOptions in "+sourceTSPath+")", tsMembers(t, readSourceTS(t), "SourceOptions"))
 }
 
+// A get is read both as a returned and as an awaited call.
+func TestCommandContractReadsGets(t *testing.T) {
+	got := tsGets(t, `
+  a() {
+    return get("/api/a");
+  }
+  async b() {
+    const text = await get("/api/b");
+    return text;
+  }
+`)
+	if want := []string{"/api/a", "/api/b"}; !slices.Equal(got, want) {
+		t.Errorf("tsGets() = %v, want %v", got, want)
+	}
+}
+
 // TestCommandContractRoutes compares the /api/ routes and the JSON fields of their bodies
 // with what ServerSource requests.
 func TestCommandContractRoutes(t *testing.T) {
@@ -368,6 +400,9 @@ func TestCommandContractRoutes(t *testing.T) {
 		t.Fatalf("%s: ServerSource does not have exactly one `new EventSource(\"<path>\")`", sourceTSPath)
 	}
 	requested := []string{"GET " + streams[0][1]}
+	for _, path := range tsGets(t, class) {
+		requested = append(requested, "GET "+path)
+	}
 	for _, path := range sortedKeys(posts) {
 		requested = append(requested, "POST "+path)
 	}

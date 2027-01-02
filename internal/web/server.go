@@ -1,6 +1,7 @@
 // Package web serves the 3D visualizer: the embedded front end, a Server-Sent Events
 // stream of cluster events, and a small JSON API for kill, restart, pause, resume, the
-// slow-motion factor, automatic slow motion during elections and the split-vote scenario.
+// slow-motion factor, automatic slow motion during elections, the split-vote scenario, and
+// saving and restoring a checkpoint of the cluster.
 package web
 
 import (
@@ -91,6 +92,8 @@ func NewServer(session *sim.Session, hub *Hub) *Server {
 	s.mux.HandleFunc("POST /api/timescale", s.handleTimeScale)
 	s.mux.HandleFunc("POST /api/autoslow", s.handleAutoSlow)
 	s.mux.HandleFunc("POST /api/split-vote", s.handleSplitVote)
+	s.mux.HandleFunc("GET /api/checkpoint", s.handleCheckpoint)
+	s.mux.HandleFunc("POST /api/restore", s.handleRestore)
 	s.mux.Handle("GET /", staticHandler())
 	return s
 }
@@ -240,6 +243,40 @@ func (s *Server) handleAutoSlow(w http.ResponseWriter, r *http.Request) {
 // answers 204, also when no two members can be paired.
 func (s *Server) handleSplitVote(w http.ResponseWriter, r *http.Request) {
 	s.session.SplitVote()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleCheckpoint answers with the checkpoint of the running cluster, or 409 when there is
+// none, as under a protocol that keeps no durable state.
+func (s *Server) handleCheckpoint(w http.ResponseWriter, r *http.Request) {
+	cp, err := s.session.Checkpoint()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	writeJSON(w, cp)
+}
+
+// handleRestore replaces the cluster with the one of a checkpoint. The checkpoint comes as
+// the text that handleCheckpoint sent, inside a JSON string, so that a damaged file a user
+// imports is judged here and not in the page.
+func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Checkpoint string `json:"checkpoint"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Checkpoint == "" {
+		http.Error(w, `body must be {"checkpoint": "<checkpoint JSON as a string>"}`, http.StatusBadRequest)
+		return
+	}
+	var cp core.Checkpoint
+	if err := json.Unmarshal([]byte(req.Checkpoint), &cp); err != nil {
+		http.Error(w, "checkpoint is not valid JSON: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := s.session.Restore(cp); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
