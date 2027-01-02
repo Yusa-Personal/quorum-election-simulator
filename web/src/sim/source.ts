@@ -17,6 +17,10 @@ export interface SimSource {
   setAutoSlow(enabled: boolean): void;
   /** Makes two members time out together; nothing happens when no two can be paired. */
   splitVote(): void;
+  /** The cluster's durable state as JSON, for `restore`; rejects when the protocol keeps none. */
+  checkpoint(): Promise<string>;
+  /** Replaces the cluster with a checkpoint's; rejects, changing nothing, when it is not valid. */
+  restore(json: string): Promise<void>;
 }
 
 export interface SourceOptions {
@@ -68,17 +72,40 @@ export class ServerSource implements SimSource {
   splitVote() {
     void post("/api/split-vote");
   }
+
+  checkpoint() {
+    return get("/api/checkpoint");
+  }
+
+  async restore(json: string) {
+    const res = await post("/api/restore", { checkpoint: json });
+    if (!res || !res.ok) throw new Error(`restore failed: ${res ? await failure(res) : "no answer from the server"}`);
+  }
 }
 
-async function post(path: string, body?: unknown) {
+/** The text of an answer; rejects when there is none or it is not a success. */
+async function get(path: string): Promise<string> {
+  const res = await fetch(path);
+  if (!res.ok) throw new Error(`GET ${path} failed: ${await failure(res)}`);
+  return res.text();
+}
+
+/** What an answer outside 2xx says: the server's error text, or the status without one. */
+async function failure(res: Response) {
+  return (await res.text()).trim() || `status ${res.status}`;
+}
+
+/** Sends a command. A network error is logged and gives null, so a caller may ignore the result. */
+async function post(path: string, body?: unknown): Promise<Response | null> {
   try {
-    await fetch(path, {
+    return await fetch(path, {
       method: "POST",
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (err) {
     console.warn(`POST ${path} failed`, err);
+    return null;
   }
 }
 
@@ -92,6 +119,8 @@ interface QuorumSimApi {
   setTimeScale(scale: number): void;
   setAutoSlow(enabled: boolean): void;
   splitVote(): void;
+  checkpoint(): Promise<string>;
+  restore(json: string): Promise<void>;
 }
 
 declare global {
@@ -157,6 +186,19 @@ export class WasmSource implements SimSource {
 
   splitVote() {
     this.api?.splitVote();
+  }
+
+  async checkpoint() {
+    return await this.started().checkpoint();
+  }
+
+  async restore(json: string) {
+    await this.started().restore(json);
+  }
+
+  private started() {
+    if (!this.api) throw new Error("the simulation has not started");
+    return this.api;
   }
 }
 

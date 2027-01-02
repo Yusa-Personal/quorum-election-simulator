@@ -12,15 +12,19 @@
 //	quorumSim.setTimeScale(n)                      // Chosen factor, clamped to 1-20
 //	quorumSim.setAutoSlow(enabled)                 // Automatic slow motion during elections
 //	quorumSim.splitVote()                          // Two members time out together
+//	quorumSim.checkpoint()                         // Promise of the cluster's durable state as a JSON string
+//	quorumSim.restore(json)                        // Promise that resolves once the cluster of that checkpoint runs
 //
 // protocol is optional: a name from internal/protocol/registry. Without it Raft runs; an
 // unknown name also runs Raft, after one console warning.
 //
-// Every call except start does nothing before start.
+// Before start, checkpoint and restore return a rejected Promise, and every other call except
+// start does nothing.
 package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"syscall/js"
 
@@ -29,6 +33,36 @@ import (
 	"github.com/Anthya1104/quorum-election-cli/internal/sim"
 	"github.com/sirupsen/logrus"
 )
+
+var errNotStarted = errors.New("the simulation has not started")
+
+// promise runs f on a goroutine, off the JS callback, because f may wait for other
+// goroutines. The JS Promise it returns settles with the result of f.
+func promise(f func() (any, error)) js.Value {
+	executor := js.FuncOf(func(this js.Value, args []js.Value) any {
+		resolve, reject := args[0], args[1]
+		go func() {
+			v, err := f()
+			if err != nil {
+				reject.Invoke(jsError(err))
+				return
+			}
+			resolve.Invoke(v)
+		}()
+		return nil
+	})
+	defer executor.Release() // Promise.New has called it by the time it returns
+	return js.Global().Get("Promise").New(executor)
+}
+
+// rejected returns a JS Promise rejected with err.
+func rejected(err error) js.Value {
+	return js.Global().Get("Promise").Call("reject", jsError(err))
+}
+
+func jsError(err error) js.Value {
+	return js.Global().Get("Error").New(err.Error())
+}
 
 func main() {
 	// The browser console is the only log sink; keep it to problems.
@@ -64,9 +98,10 @@ func main() {
 					// SetAutoSlow), and when the slow window opens or ends (openWindow,
 					// endWindowIfDue, run). A synchronous call from onEvent to a quorumSim
 					// function whose Session method takes s.mu (pause, resume, setTimeScale,
-					// setAutoSlow, restart) would then deadlock; kill, revive and splitVote are
-					// safe because they run on a goroutine. JavaScript should defer such calls
-					// until onEvent returns, for example with queueMicrotask or setTimeout.
+					// setAutoSlow, restart) would then deadlock; kill, revive, splitVote,
+					// checkpoint and restore are safe because they run on a goroutine. JavaScript
+					// should defer such calls until onEvent returns, for example with
+					// queueMicrotask or setTimeout.
 					onEvent.Invoke(string(data))
 				}
 			})
@@ -130,6 +165,35 @@ func main() {
 				go session.SplitVote()
 			}
 			return nil
+		}),
+		"checkpoint": js.FuncOf(func(this js.Value, args []js.Value) any {
+			if session == nil {
+				return rejected(errNotStarted)
+			}
+			return promise(func() (any, error) {
+				cp, err := session.Checkpoint()
+				if err != nil {
+					return nil, err
+				}
+				data, err := json.Marshal(cp)
+				return string(data), err
+			})
+		}),
+		"restore": js.FuncOf(func(this js.Value, args []js.Value) any {
+			if session == nil {
+				return rejected(errNotStarted)
+			}
+			if len(args) == 0 || args[0].Type() != js.TypeString {
+				return rejected(errors.New("restore needs a checkpoint as a JSON string"))
+			}
+			text := args[0].String()
+			return promise(func() (any, error) {
+				var cp core.Checkpoint
+				if err := json.Unmarshal([]byte(text), &cp); err != nil {
+					return nil, fmt.Errorf("checkpoint is not valid JSON: %w", err)
+				}
+				return js.Undefined(), session.Restore(cp)
+			})
 		}),
 	}
 	js.Global().Set("quorumSim", js.ValueOf(api))

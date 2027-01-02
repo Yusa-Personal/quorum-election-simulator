@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"math/rand"
 	"sort"
 	"sync"
@@ -122,6 +123,7 @@ type Quorum struct {
 
 	notifier   QuorumEventNotifier
 	observer   Observer
+	proto      *protocol.Protocol           // What every member runs
 	protocol   string                       // Name of Options.Protocol; empty when it was nil
 	scenarios  map[string]protocol.Scenario // The protocol's scenarios; never written
 	internalWg sync.WaitGroup
@@ -155,6 +157,14 @@ type Options struct {
 }
 
 func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
+	q, _ := newQuorum(n, timer, opts, nil, nil) // Only restoring a node can fail
+	return q
+}
+
+// newQuorum creates a quorum of n members. Each one gets a new node, or, when restore is not
+// nil, the node that restore returns for its entry in states, which also becomes its durable
+// state.
+func newQuorum(n int, timer Timer, opts Options, states map[int][]byte, restore func(id int, members []int, state []byte) (protocol.Node, error)) (*Quorum, error) {
 	proto, chosen := opts.Protocol, ""
 	if proto == nil {
 		proto = defaultProtocol()
@@ -179,6 +189,7 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 		cancel:          cancel,
 		notifier:        notifier,
 		observer:        observer,
+		proto:           proto,
 		protocol:        chosen,
 		scenarios:       proto.Scenarios,
 		internalWg:      sync.WaitGroup{},
@@ -196,10 +207,7 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 	networker := &observedNetworker{inner: NewDirectNetworker(inboxes), observer: observer, latency: opts.Latency, timer: timer, describe: proto.DescribeMessage}
 
 	// Phase 3: Create Members with injected dependencies
-	allMemberIDs := make([]int, 0, n)
-	for i := 0; i < n; i++ {
-		allMemberIDs = append(allMemberIDs, i)
-	}
+	allMemberIDs := memberIDs(n)
 
 	q.newMember = func(id int, node protocol.Node) *Member {
 		// Pass the pre-allocated inbox to the member
@@ -207,7 +215,18 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 	}
 	for i := 0; i < n; i++ {
 		q.durable[i] = &durableSlot{}
-		q.members[i] = q.newMember(i, proto.NewNode(i, allMemberIDs))
+		var node protocol.Node
+		if restore == nil {
+			node = proto.NewNode(i, allMemberIDs)
+		} else {
+			q.durable[i].save(states[i])
+			var err error
+			if node, err = restore(i, allMemberIDs, q.durable[i].load()); err != nil {
+				cancel()
+				return nil, fmt.Errorf("restore member %d: %w", i, err)
+			}
+		}
+		q.members[i] = q.newMember(i, node)
 	}
 	switch {
 	case proto.RestoreNode != nil:
@@ -219,7 +238,16 @@ func NewQuorumWithOptions(n int, timer Timer, opts Options) *Quorum {
 			return proto.NewNode(id, allMemberIDs), nil
 		}
 	}
-	return q
+	return q, nil
+}
+
+// memberIDs returns the IDs of a cluster of n members.
+func memberIDs(n int) []int {
+	ids := make([]int, 0, n)
+	for i := 0; i < n; i++ {
+		ids = append(ids, i)
+	}
+	return ids
 }
 
 func (q *Quorum) Start() {
