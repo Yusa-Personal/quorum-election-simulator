@@ -8,8 +8,9 @@ import { readFileSync } from 'node:fs';
 // page shows the result in its body. The run commits its screenshots in one
 // commit of the branch, removes them in the next, and links them at the first
 // commit, so they stay viewable without landing on main. This check runs in
-// the pull request job of a `claude/item-<id>` branch; elsewhere it has no
-// pull request body to read and passes.
+// the pull request job of a `claude/item-<id>` branch, and before that on the
+// body file that the run names in PR_BODY_FILE; elsewhere it has no pull
+// request body to read and passes.
 const RULE = 'docs/night-runner.md section 4.5';
 const ITEM_BRANCH = /^claude\/item-([a-z0-9-]+)$/;
 const REPO = 'Yusa-Personal/quorum-election-simulator';
@@ -26,10 +27,23 @@ const LINK = new RegExp(
   `^https://(?:raw\\.githubusercontent\\.com/${REPO}/([0-9a-f]{40})/|github\\.com/${REPO}/(?:blob|raw)/([0-9a-f]{40})/)([^?#]+)(?:\\?raw=true)?$`,
 );
 
-// The images of the body's `## Screenshots` section: alt text, commit and path.
+// A cloud session's way to GitHub rewrites each URL of 150 characters or more
+// in a body it posts, and the image is then no image any more.
+export const MAX_URL = 149;
+
+// The body's `## Screenshots` section.
+const section = (body) => /^## Screenshots[ \t]*\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(body ?? '')?.[1] ?? '';
+
+// What is wrong with a body that is not posted yet: an image URL that would
+// be rewritten.
+export const tooLong = (body) =>
+  [...section(body).matchAll(IMAGE)]
+    .filter(([, , url]) => url.length > MAX_URL)
+    .map(([, alt, url]) => `${alt}: the URL has ${url.length} characters, more than ${MAX_URL} (${RULE})`);
+
+// The images of that section: alt text, commit and path.
 export function screenshots(body) {
-  const section = /^## Screenshots[ \t]*\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(body ?? '')?.[1] ?? '';
-  return [...section.matchAll(IMAGE)].flatMap(([, alt, url]) => {
+  return [...section(body).matchAll(IMAGE)].flatMap(([, alt, url]) => {
     const m = LINK.exec(url);
     return m ? [{ alt, sha: m[1] ?? m[2], path: decodeURIComponent(m[3]) }] : [];
   });
@@ -135,6 +149,39 @@ test('four PNG screenshots at the named widths pass, and four links to readme.md
   assert.ok(screenshots(readme).every((shot) => /not a PNG image/.test(imageProblem(shot, text))));
 });
 
+test('tooLong names each image whose URL has 150 characters or more', () => {
+  const url = (length) => `https://github.com/${REPO}/raw/${'a'.repeat(40)}/`.padEnd(length - 4, 'x') + '.png';
+  const body = ['## Screenshots', `![375 en](${url(149)})`, `![1280 en](${url(150)})`, '', '## Run', `![run](${url(200)})`].join('\n');
+  assert.deepEqual(tooLong(body).map((problem) => problem.slice(0, 35)), ['1280 en: the URL has 150 characters']);
+});
+
+test('a screenshot linked as section 4.5 writes it is counted and short enough', () => {
+  const files = WIDTHS.flatMap((width) => LANGUAGES.map((language) => [width, language]));
+  const body = ['## Screenshots', ...files.map(([width, language]) =>
+    `![${width} ${language} settings open](https://github.com/${REPO}/raw/${'a'.repeat(40)}/docs/screenshots/${width}-${language}-99.png)`)].join('\n');
+  assert.deepEqual(missing('M\tweb/index.html', body), []);
+  assert.deepEqual(tooLong(body), []);
+});
+
+// Each linked image is a PNG file of its commit, as wide as its alt text says.
+function checkImages(body) {
+  for (const shot of screenshots(body)) {
+    const type = git('cat-file', '-t', `${shot.sha}:${shot.path}`);
+    const bytes = type === 'blob' ? readBlob(shot.sha, shot.path) : Buffer.alloc(0);
+    assert.equal(imageProblem(shot, bytes, type), null);
+  }
+}
+
+// What a run calls before it opens the pull request, on the body it will post.
+test('the body in PR_BODY_FILE shows the page this branch changes', () => {
+  const file = process.env.PR_BODY_FILE;
+  if (!file) return;
+  const body = readFileSync(file, 'utf8');
+  assert.deepEqual(missing(git('diff', '--name-status', '--no-renames', 'origin/main...HEAD'), body), []);
+  assert.deepEqual(tooLong(body), []);
+  checkImages(body);
+});
+
 test('this pull request shows the page it changes', { timeout: 60_000 }, () => {
   const eventPath = process.env.GITHUB_EVENT_PATH;
   if (!eventPath) return;
@@ -145,11 +192,6 @@ test('this pull request shows the page it changes', { timeout: 60_000 }, () => {
   if (parent === undefined) throw new Error('HEAD has no parent, so the base of this pull request is unknown');
   fetchCommit(parent);
   assert.deepEqual(missing(git('diff', '--name-status', '--no-renames', parent, 'HEAD'), pull.body), []);
-  // Each linked image is a PNG file of that commit, as wide as its alt text says.
-  for (const shot of screenshots(pull.body)) {
-    fetchCommit(shot.sha);
-    const type = git('cat-file', '-t', `${shot.sha}:${shot.path}`);
-    const bytes = type === 'blob' ? readBlob(shot.sha, shot.path) : Buffer.alloc(0);
-    assert.equal(imageProblem(shot, bytes, type), null);
-  }
+  for (const { sha } of screenshots(pull.body)) fetchCommit(sha);
+  checkImages(pull.body);
 });

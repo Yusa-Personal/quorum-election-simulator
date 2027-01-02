@@ -295,19 +295,26 @@ an `.html` file at the top of `web/`, shows its result in the pull request.
 Before the report, the run serves the tip's build and takes one screenshot at
 375 px and one at 1280 px wide in each language, `zh-Hant` and `en`, of the
 state the item's acceptance criteria describe; more when the criteria name
-more states. It saves them as PNG under `docs/screenshots/<id>/`, commits
+more states. It saves them as PNG in `docs/screenshots/`, each as
+`<width>-<language>-<n>.png` with `<n>` counting the states, commits
 them alone as `docs: screenshots for <id>`, then removes that directory in
 the next commit, `docs: remove screenshots for <id>`, so that they do not land
 on `main`. The pull request body lists them under `## Screenshots` (section
-7), each as `![<width> <language> <state>](https://raw.githubusercontent.com/Yusa-Personal/quorum-election-simulator/<commit>/docs/screenshots/<id>/<file>.png)`,
-where `<commit>` is the first of the two commits. In the pull request's CI,
-`scripts/screenshots.test.mjs` fails when an image for a width and language is
-missing from that section, is not a PNG file of that commit, or is not as wide
-as its alt text says (that width, or two or three times it on a high-density
-screen). When the run cannot
-take them, it opens the pull request without them and the outcome is
-`needs-decision`. A Fix (section 6) that changes the page takes them again in
-the same way and replaces the links.
+7), each as `![<width> <language> <state>](https://github.com/Yusa-Personal/quorum-election-simulator/raw/<commit>/docs/screenshots/<file>.png)`,
+where `<commit>` is the first of the two commits. The state is named only in
+the alt text, because a cloud session's post to GitHub arrives with each link
+of 150 characters or more rewritten, and the image is lost.
+
+Before it opens the pull request, the run checks the body it will post:
+`PR_BODY_FILE=<body file> node --test scripts/screenshots.test.mjs`. Unless it
+could not take the screenshots, it corrects the body until this passes. In the
+pull request's CI, `scripts/screenshots.test.mjs` fails when an image for a
+width and language is missing from that section, is not a PNG file of that
+commit, or is not as wide as its alt text says (that width, or two or three
+times it on a high-density screen). When the run cannot take them, it opens
+the pull request without them and the outcome is `needs-decision`. A Fix
+(section 6) that changes the page takes them again in the same way and
+replaces the links.
 
 ## 5. Critic review
 
